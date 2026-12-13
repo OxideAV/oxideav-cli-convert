@@ -934,6 +934,7 @@ fn finish_job(
         for (k, v) in sink.encoder_opts {
             sink.codec_params[k] = json!(v);
         }
+        check_sequence_codec(&mut sink.codec_params, codec)?;
         let mut notes = Vec::new();
         notes.push(format!(
                 "convert: note: '{}' is an image sequence; coding the frames of video stream #{ordinal} as {codec} into its track",
@@ -1419,6 +1420,20 @@ pub fn sequence_track(
         .enumerate()
         .find(|(_, s)| !image_sink::is_still(s))?;
     Some((codec, ordinal, stream.index))
+}
+
+/// `codec` selects the HEIF item encoder. In a sequence the extension
+/// already selected the track codec, and the encoder takes its own options.
+fn check_sequence_codec(params: &mut Value, codec: &str) -> Result<(), Error> {
+    if let Some(requested) = params.as_object_mut().and_then(|map| map.remove("codec"))
+        && requested != codec
+        && !(codec == "hevc" && requested == "h265")
+    {
+        return Err(Error::invalid(format!(
+            "codec={requested} conflicts with sequence codec {codec}"
+        )));
+    }
+    Ok(())
 }
 
 /// Whether [`tap_job`] can write this still output: the source
@@ -3136,6 +3151,17 @@ mod tests {
         let job = plan_to_render3d_job(&plan, &ctx).unwrap();
         let track = &job.outputs.values().next().unwrap().all[0];
         assert_eq!(track.codec.as_deref(), Some("png_codec"));
+    }
+
+    #[test]
+    fn sequence_codec_checks_the_requested_stream_and_keeps_encoder_settings() {
+        for (requested, track) in [("av1", "av1"), ("hevc", "hevc"), ("h265", "hevc")] {
+            let mut params = json!({"codec": requested, "quality": 90});
+            check_sequence_codec(&mut params, track).unwrap();
+            assert_eq!(params, json!({"quality": 90}));
+        }
+        assert!(check_sequence_codec(&mut json!({"codec":"av1"}), "hevc").is_err());
+        assert!(check_sequence_codec(&mut json!({"codec":"hevc"}), "av1").is_err());
     }
 
     #[test]
