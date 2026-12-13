@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.11](https://github.com/OxideAV/oxideav-cli-convert/compare/v0.0.10...v0.0.11) - 2026-12-13
+
+### Fixed
+
+- support tests and rustdoc without ICO or 3D features
+
+### Other
+
+- test paired image releases and accept Pipeline 0.2
+- accept oxideav-source 0.2 alongside 0.1.6
+- accept PDF 0.3, Scene 0.2 and SVG 0.3
+- Resolve explicit HEIF sequence codec requests before forwarding track options
+- Preserve existing conversion targets on frame, encoder and writer failures
+- Correct conversion module rustdoc links
+- Share timed HEIF track selection, pass sequence options and report encoded packets
+- oxideav-image 0.0.7, oxideav-heif 0.0.15, oxideav-avif 0.0.18
+
 ## [0.0.10](https://github.com/OxideAV/oxideav-cli-convert/compare/v0.0.9...v0.0.10) - 2026-11-07
 
 ### Other
