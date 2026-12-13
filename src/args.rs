@@ -956,7 +956,7 @@ pub fn parse(args: &[String]) -> Result<ConvertPlan, Error> {
 
 /// Human-readable usage synopsis for the convert verb.
 ///
-/// The flag list is generated from [`KNOWN_FLAG_NAMES`] — the same
+/// The flag list is generated from `KNOWN_FLAG_NAMES` — the same
 /// table that powers "did you mean?" hints and is sync-tested against
 /// the parser's `match` arms — so the help text cannot drift from
 /// what the parser actually accepts.

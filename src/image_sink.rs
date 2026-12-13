@@ -510,7 +510,7 @@ pub fn fanout_stream(streams: &[StreamInfo]) -> usize {
 const TIMED_STILL_EXTENSIONS: &[&str] = &["gif", "apng"];
 
 /// True when a still-image output with extension `ext` is a timed
-/// sequence (see [`TIMED_STILL_EXTENSIONS`]).
+/// sequence (see `TIMED_STILL_EXTENSIONS`).
 pub fn is_timed_still_output(ext: &str) -> bool {
     TIMED_STILL_EXTENSIONS
         .iter()

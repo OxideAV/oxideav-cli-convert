@@ -8,7 +8,7 @@
 //! pre-populated by [`oxideav_meta::populate_mesh3d_registry`]:
 //!
 //! 1. Read the input bytes.
-//! 2. Pick a decoder by input extension; decode → [`Scene3D`].
+//! 2. Pick a decoder by input extension; decode → [`Scene3D`](oxideav_mesh3d::Scene3D).
 //! 3. Pick an encoder by output extension; encode → bytes.
 //! 4. Write bytes to the output path.
 //!

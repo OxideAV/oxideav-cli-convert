@@ -14,13 +14,13 @@
 //! The probe walks the same input-shape decision tree as
 //! [`crate::run`]:
 //!
-//! 1. PDF inputs → [`probe_pdf`] via `oxideav_pdf::read_pdf_to_scene`.
-//! 2. 3D inputs (mesh3d feature on) → [`probe_mesh3d`] via the
+//! 1. PDF inputs → `probe_pdf` via `oxideav_pdf::read_pdf_to_scene`.
+//! 2. 3D inputs (mesh3d feature on) → `probe_mesh3d` via the
 //!    [`oxideav_mesh3d::Mesh3DRegistry`] populated by
 //!    `oxideav_meta::populate_mesh3d_registry`.
-//! 3. SVG inputs → [`probe_svg`] via `oxideav_svg::parse_svg` (a
+//! 3. SVG inputs → `probe_svg` via `oxideav_svg::parse_svg` (a
 //!    second Scene-shaped input class).
-//! 4. Everything else → [`probe_container`], same path the `-ping`
+//! 4. Everything else → `probe_container`, same path the `-ping`
 //!    runner uses (raster / audio / video).
 //!
 //! Per-input fields are best-effort; when a producer crate doesn't

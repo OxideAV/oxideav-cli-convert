@@ -7,9 +7,9 @@
 //! the gap: decode the input through the same [`Mesh3DRegistry`]
 //! populated by [`oxideav_meta::populate_mesh3d_registry`] (plus our
 //! direct FBX wiring — meta 0.0.1 didn't know about FBX yet),
-//! rasterise the [`Scene3D`] with the [`oxideav-render`][r] scanline
+//! rasterise the [`Scene3D`](oxideav_mesh3d::Scene3D) with the [`oxideav-render`][r] scanline
 //! backend, then hand the resulting [`RgbaImage`] to the shared
-//! [`raster_io`] encoders.
+//! `raster_io` encoders.
 //!
 //! The rasteriser body itself lives in [`oxideav-render`][r] — it
 //! migrated out of this file in 2026-06-07 so the renderer lives
