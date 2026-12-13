@@ -94,10 +94,15 @@ pub fn decide(plan: &ConvertPlan) -> Result<Route, Error> {
     decide_with(plan, None)
 }
 
-/// [`decide`] with the caller's registries: a 3D input paired with any
-/// extension `ctx` has a still-image encoder for (tiff, gif, qoi, …)
-/// routes to [`Route::Mesh3dToRaster`] instead of the pairing error.
+/// [`decide`] with the caller's registries.
+#[cfg_attr(
+    feature = "mesh3d",
+    doc = "A 3D input routes to [`Route::Mesh3dToRaster`] when `ctx` has a still-image encoder for the output extension."
+)]
 pub fn decide_with(plan: &ConvertPlan, ctx: Option<&RuntimeContext>) -> Result<Route, Error> {
+    #[cfg(not(feature = "mesh3d"))]
+    let _ = ctx;
+
     // `--help` outranks everything — the user asked for the synopsis.
     if plan.help {
         return Ok(Route::Help);
@@ -195,6 +200,7 @@ mod tests {
         decide(&plan(input, output)).expect("routable")
     }
 
+    #[cfg(feature = "mesh3d")]
     fn err_of(input: &str, output: &str) -> String {
         let p = plan(input, output);
         format!("{}", decide(&p).expect_err("unroutable"))

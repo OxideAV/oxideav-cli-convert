@@ -24,16 +24,12 @@ use oxideav_pipeline::{
 use oxideav_pipeline::{OutputKind, select_streams};
 use serde_json::{Value, json};
 
-/// Backend name handed to [`Render3DNode::backend`] for the auto-route
-/// 3D→raster pipeline path.  Mirrors the only [`oxideav_render::RenderBackend`]
-/// variant the workspace ships today (`Scanline`); the pipeline executor
-/// hands this name to the user-installed
-/// [`oxideav_pipeline::executor::RenderSourceFactory`] which deserialises
-/// the opts JSON back into the renderer's typed
-/// [`oxideav_render::RenderOptions`].
-///
-/// When future render backends (`raycast`, `pathtrace`, …) land, a new
-/// `-render-backend NAME` arg on the CLI side will override this default.
+/// Default [`Render3DNode::backend`] passed to the caller's
+/// [`oxideav_pipeline::executor::RenderSourceFactory`] for rasterizing 3D inputs.
+#[cfg_attr(
+    feature = "mesh3d",
+    doc = "The scanline backend uses [`oxideav_render::RenderBackend`] and [`oxideav_render::RenderOptions`]."
+)]
 pub const RENDER3D_DEFAULT_BACKEND: &str = "scanline";
 
 /// Default raster canvas dimensions for the 3D→raster job when no
@@ -310,10 +306,8 @@ pub fn filter_input_layout(src: PixelFormat) -> Option<PixelFormat> {
 /// * The track input is [`TrackInput::Render3D`] — the pipeline
 ///   executor hands the `source` URI + `backend` name + opaque `opts`
 ///   JSON to the caller-installed
-///   [`oxideav_pipeline::executor::RenderSourceFactory`].  That factory
-///   is the layer that talks to [`oxideav_render`] and the
-///   [`oxideav_mesh3d::Mesh3DRegistry`]; pipeline itself stays codec-
-///   and render-agnostic.
+///   [`oxideav_pipeline::executor::RenderSourceFactory`], which selects
+///   the decoder and renderer.
 /// * `Op::Resize` and `Op::Background` are absorbed by the renderer —
 ///   the resize dims seed `width` / `height` on the opts struct, and
 ///   the background seeds `background`.  Neither survives as a filter
@@ -322,7 +316,7 @@ pub fn filter_input_layout(src: PixelFormat) -> Option<PixelFormat> {
 ///   grid).
 /// * `Mesh3DOptions::bg` wins over `Op::Background` so users can keep
 ///   the IM canvas-fill semantics separate from the renderer's clear
-///   colour — mirrors [`crate::mesh3d_render`]'s `pick_render_bg`.
+///   colour.
 /// * Every other op (rotate / flip / negate / tonal / colour-grading
 ///   / strip / quality / …) is forwarded through the regular
 ///   [`plan_to_job`] filter chain on top of the Render3D source so the
@@ -332,7 +326,7 @@ pub fn filter_input_layout(src: PixelFormat) -> Option<PixelFormat> {
 ///   by [`plan_to_job`].
 ///
 /// `opts` JSON mirrors the field shape of
-/// [`oxideav_render::RenderOptions`] (one field per key, lowercase /
+/// `oxideav_render::RenderOptions` (one field per key, lowercase /
 /// snake_case names) so the consumer's `RenderSourceFactory` can
 /// deserialise it directly.  Keys: `width`, `height`, `background`
 /// (RGBA `[u8; 4]`), `shading`, `projection`, `fov_deg`, `light` (object
@@ -341,6 +335,10 @@ pub fn filter_input_layout(src: PixelFormat) -> Option<PixelFormat> {
 /// `aa`.  Unset `Mesh3DOptions` fall back to the renderer's documented
 /// defaults so a bare `convert in.gltf out.png` produces a sensible
 /// canvas without any flag plumbing.
+#[cfg_attr(
+    feature = "mesh3d",
+    doc = "See [`crate::mesh3d_render`] for integration with [`oxideav_render`] and [`oxideav_mesh3d::Mesh3DRegistry`]."
+)]
 pub fn plan_to_render3d_job(plan: &ConvertPlan, ctx: &RuntimeContext) -> Result<Job, Error> {
     let (width, height) = pick_render3d_dims(&plan.ops);
     let bg = pick_render3d_bg(&plan.ops, &plan.mesh3d_options);

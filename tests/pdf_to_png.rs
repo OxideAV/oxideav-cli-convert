@@ -40,6 +40,7 @@ fn ctx() -> oxideav_core::RuntimeContext {
     oxideav_gif::register(&mut ctx);
     oxideav_tiff::register(&mut ctx);
     oxideav_qoi::register(&mut ctx);
+    #[cfg(feature = "ico")]
     oxideav_ico::register(&mut ctx);
     ctx
 }

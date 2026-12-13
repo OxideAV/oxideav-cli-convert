@@ -377,18 +377,21 @@ fn allow_and_deny_lists_refuse_before_any_decode() {
     let e = oxideav_cli_convert::plan_to_job::plan_to_job(&plan, &ctx()).unwrap_err();
     assert!(is_restricted(&e), "{e}");
 
-    // The gateway-backed side-channel (`.ico` output reads through the
-    // gateway's OpenOptions) maps the gateway's refusal to the same shape.
-    let ico = dir.join("out.ico");
-    let mut v = vec![s(&src), "--deny-containers", "tprobe"];
-    v.push(s(&ico));
-    let e = oxideav_cli_convert::run(&v.iter().map(|x| x.to_string()).collect::<Vec<_>>(), &{
-        let mut c = ctx();
-        oxideav_ico::register(&mut c);
-        c
-    })
-    .unwrap_err();
-    assert!(is_restricted(&e), "{e}");
+    #[cfg(feature = "ico")]
+    {
+        // The gateway-backed side-channel (`.ico` output reads through the
+        // gateway's OpenOptions) maps the gateway's refusal to the same shape.
+        let ico = dir.join("out.ico");
+        let mut v = vec![s(&src), "--deny-containers", "tprobe"];
+        v.push(s(&ico));
+        let e = oxideav_cli_convert::run(&v.iter().map(|x| x.to_string()).collect::<Vec<_>>(), &{
+            let mut c = ctx();
+            oxideav_ico::register(&mut c);
+            c
+        })
+        .unwrap_err();
+        assert!(is_restricted(&e), "{e}");
+    }
 }
 
 #[test]

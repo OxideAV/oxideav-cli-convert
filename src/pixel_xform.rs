@@ -27,9 +27,11 @@
 //! (`flip` → `rotate 90` → `crop` walks a coherent buffer at every
 //! stage).
 //!
-//! The module is consumed by [`crate::pdf_runner`] and
-//! [`crate::mesh3d_render`] today; once the non-PDF pipeline path
-//! grows the same hook the executor will call straight in here too.
+//! [`crate::pdf_runner`] applies these transforms to rasterized pages.
+#![cfg_attr(
+    feature = "mesh3d",
+    doc = "[`crate::mesh3d_render`] also applies them to rendered scenes."
+)]
 
 use oxideav_core::{Error, PixelFormat, VideoFrame, VideoPlane};
 use oxideav_image_filter::{

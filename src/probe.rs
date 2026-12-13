@@ -16,7 +16,7 @@
 //!
 //! 1. PDF inputs → `probe_pdf` via `oxideav_pdf::read_pdf_to_scene`.
 //! 2. 3D inputs (mesh3d feature on) → `probe_mesh3d` via the
-//!    [`oxideav_mesh3d::Mesh3DRegistry`] populated by
+//!    `oxideav_mesh3d::Mesh3DRegistry` populated by
 //!    `oxideav_meta::populate_mesh3d_registry`.
 //! 3. SVG inputs → `probe_svg` via `oxideav_svg::parse_svg` (a
 //!    second Scene-shaped input class).
