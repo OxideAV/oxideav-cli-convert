@@ -56,8 +56,10 @@ oxideav-pipeline = "0.1"
 oxideav-image-filter = "0.1.4"
 oxideav-generator = { version = "0.1", optional = true }
 # Scene-aware inputs (PDF reader → Scene with pages) + per-page fan-out.
-oxideav-pdf = "0.2"
-oxideav-scene = "0.1"
+# PDF and this crate exchange Scene values, so both must resolve the same
+# Scene version. Upgrade PDF to 0.3 before upgrading Scene to 0.2.
+oxideav-pdf = ">=0.2.2, <0.4"
+oxideav-scene = ">=0.1.4, <0.3"
 oxideav-raster = "0.1"
 oxideav-pixfmt = "0.1"
 # Still-image read / write for the side-channels (PDF page renders,
@@ -68,7 +70,7 @@ oxideav-pixfmt = "0.1"
 # without a per-format dependency. No format crate is pulled directly.
 oxideav-image = "0.0.7"
 # SVG writer for the per-page vector output path (PDF→SVG, no raster).
-oxideav-svg = "0.2"
+oxideav-svg = ">=0.2, <0.4"
 # 3D-asset side-channel — typed Scene3D model + the helper that fills
 # a registry with every enabled 3D-format codec sibling
 # (stl/obj/gltf/usdz). Both deps are optional + gated on the `mesh3d`
