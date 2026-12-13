@@ -1,6 +1,5 @@
 //! End-to-end: build a tiny [`Scene3D`] (one triangle), encode it as
-//! STL on disk, run `convert` to translate STL → OBJ and STL → glTF,
-//! then assert the output files exist with sensible byte signatures.
+//! STL on disk, then check geometry and file formats after conversion.
 //!
 //! Cargo-feature-gated on `mesh3d` — the test crate is empty when
 //! the feature is off (matches the side-channel module's gating).
@@ -340,12 +339,39 @@ fn convert_3d_input_to_raster_with_camera_and_projection() {
 }
 
 #[test]
+fn stl_to_binary_fbx_preserves_the_triangle() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("triangle.stl");
+    let output = dir.path().join("triangle.FBX");
+    let original = make_one_triangle_scene();
+    write_stl_fixture(&input, &original);
+    convert_run(
+        &[
+            input.to_string_lossy().into_owned(),
+            output.to_string_lossy().into_owned(),
+        ],
+        &ctx(),
+    )
+    .unwrap();
+
+    let bytes = fs::read(output).unwrap();
+    assert!(bytes.starts_with(b"Kaydara FBX Binary"));
+    let mut registry = Mesh3DRegistry::new();
+    oxideav_meta::populate_mesh3d_registry(&mut registry);
+    let mut decoder = registry.decoder_for_extension("fbx").unwrap();
+    let scene = decoder.decode(&bytes).unwrap();
+    assert_eq!(scene.meshes.len(), 1);
+    assert_eq!(scene.meshes[0].primitives.len(), 1);
+    let triangle = &scene.meshes[0].primitives[0];
+    assert_eq!(triangle.topology, Topology::Triangles);
+    assert_eq!(
+        triangle.positions,
+        original.meshes[0].primitives[0].positions
+    );
+}
+
+#[test]
 fn fbx_extension_is_recognised_as_mesh3d_input() {
-    // Once oxideav-fbx is wired in, the runner should claim `.fbx`
-    // as a 3D input. We can't easily author a real binary FBX in a
-    // smoke test (the format needs a 27-byte magic + a recursive node
-    // tree), so just assert the recognition + that random bytes
-    // produce a decoder error (NOT an "unknown extension" error).
     use oxideav_cli_convert::mesh3d_runner::is_mesh3d_input;
     assert!(is_mesh3d_input("foo.fbx"));
     assert!(is_mesh3d_input("FOO.FBX"));

@@ -20,24 +20,14 @@ default = ["generator", "mesh3d", "ico"]
 # Off → those shorthands fall through unchanged and the source registry
 # rejects them as unknown URIs.
 generator = ["dep:oxideav-generator"]
-# Wires the 3D-asset side-channel: STL / OBJ / glTF / GLB / USDZ
-# inputs decode into an `oxideav_mesh3d::Scene3D`, then encode through
-# the matching encoder factory pulled out of the
-# `Mesh3DRegistry` populated by `oxideav_meta::populate_mesh3d_registry`.
-# `oxideav-stl` / `oxideav-obj` / `oxideav-gltf` are pulled directly so
-# the per-format encoder-option flags (`-stl-format`, `-gltf-format`,
-# …) can construct an encoder with options that the registry's
-# parameter-less factory closures can't pass through.
-# Off → 3D-format inputs fall through to the regular pipeline path,
-# which doesn't know what to do with them and errors out cleanly.
-# Slim builds (no 3D in the dep tree) compile fine without this.
+# The 3D preset supplies the scene registry, including FBX input and
+# output. Typed encoders handle per-format options such as -stl-format.
 mesh3d = [
     "dep:oxideav-mesh3d",
     "dep:oxideav-meta",
     "dep:oxideav-stl",
     "dep:oxideav-obj",
     "dep:oxideav-gltf",
-    "dep:oxideav-fbx",
     "dep:oxideav-render",
 ]
 # Wires `.ico` output: an ImageMagick-style multi-resolution Windows
@@ -71,16 +61,9 @@ oxideav-pixfmt = "0.1"
 oxideav-image = ">=0.0.7, <0.0.9"
 # SVG writer for the per-page vector output path (PDF→SVG, no raster).
 oxideav-svg = ">=0.2, <0.4"
-# 3D-asset side-channel — typed Scene3D model + the helper that fills
-# a registry with every enabled 3D-format codec sibling
-# (stl/obj/gltf/usdz). Both deps are optional + gated on the `mesh3d`
-# feature so a slim build without 3D in the dep tree still compiles.
-# `oxideav-meta`'s default features pull every codec/container/filter
-# in the workspace; we explicitly opt down to just `3d` so we don't
-# drag in audio/video/image siblings the convert verb already wires
-# directly.
+# Use just the 3D preset, keeping the full codec bundles optional.
 oxideav-mesh3d = { version = "0.0", optional = true }
-oxideav-meta = { version = "0.0", optional = true, default-features = false, features = ["3d"] }
+oxideav-meta = { version = ">=0.0.5, <0.1", optional = true, default-features = false, features = ["3d"] }
 # Direct format-encoder deps so per-format option flags can construct
 # encoders bypassing the registry (which only stores parameter-less
 # factory closures). All three are pulled with their default `registry`
@@ -90,12 +73,6 @@ oxideav-meta = { version = "0.0", optional = true, default-features = false, fea
 oxideav-stl = { version = "0.0", optional = true }
 oxideav-obj = { version = "0.0", optional = true }
 oxideav-gltf = { version = "0.0", optional = true }
-# FBX (Filmbox) binary decoder — read-only today (no encoder in the
-# workspace yet). Wired directly because oxideav-meta 0.0.1's generated
-# `populate_mesh3d_registry` predates the FBX publish; once a newer
-# meta knows about FBX we can drop this direct dep and route through
-# meta exclusively.
-oxideav-fbx = { version = "0.0", optional = true }
 # 3D rasteriser — Phase B sibling crate. Owns the scanline backend
 # (Flat / Gouraud / Phong / Wireframe + NormalDebug / DepthDebug) we
 # used to ship in-tree at `src/mesh3d_render.rs`. Convert routes
@@ -111,13 +88,8 @@ indexmap = "2"
 serde_json = "1"
 
 [dev-dependencies]
-# The integration tests build their own `RuntimeContext` and register
-# the formats the gateway resolves at test time directly (each crate's
-# `register(&mut ctx)`), the way the oxideav CLI's own context is
-# built. `oxideav-meta::register_all` would be the one-liner, but the
-# published aggregator registers nothing outside the umbrella (its
-# build script reads the normalized manifest), so the tests name the
-# crates they exercise. Dev-only: nothing here reaches a consumer.
+# Register the image formats under test explicitly so tests also run
+# without the optional 3D registry or the default codec bundles.
 oxideav-png = "0.1"
 oxideav-bmp = ">=0.1.9, <0.3"
 oxideav-mjpeg = "0.1"
@@ -130,5 +102,5 @@ oxideav-qoi = ">=0.1.7, <0.3"
 # the gateway's codec pick, metadata carriage and quality ladder are
 # proved on.
 oxideav-heif = ">=0.0.15, <0.0.17"
-oxideav-avif = ">=0.0.18, <0.0.20"
+oxideav-avif = ">=0.0.18, <0.0.21"
 oxideav-h265 = "0.0"

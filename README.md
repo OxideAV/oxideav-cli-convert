@@ -95,7 +95,7 @@ parser — so the help text cannot drift from what actually parses.
 | `http(s)://` | `oxideav-http` | `https://example.com/v.mp4` |
 | Generator shorthand | `oxideav-generator` | `xc:red`, `gradient:red-blue`, `pattern:checkerboard`, `plasma:`, `mandelbrot:`, `synth:5,sine,440`, `testsrc:`, `smptebars:`, `noise:perlin`, `label:Hello world` |
 | PDF (side-channel) | `oxideav-pdf` | `input.pdf`, `report.pdf[0]`, `report.pdf[2-5]` |
-| 3D asset (side-channel) | `oxideav-mesh3d` registry (`mesh3d` feature) | `cube.stl`, `model.obj`, `scene.gltf`, `scene.glb`, `archive.usdz`, `materials.mtl` |
+| 3D asset (side-channel) | `oxideav-mesh3d` registry (`mesh3d` feature) | `cube.stl`, `model.obj`, `scene.gltf`, `scene.glb`, `archive.usdz`, `materials.mtl`, `rig.fbx` |
 
 ### `[N]` / `[N-M]` / `[A,B,…]` page selectors
 
@@ -421,12 +421,12 @@ disappears and 3D inputs fall through to the regular pipeline path.
 
 | Input | Output | Action |
 |---|---|---|
-| 3D format | matching 3D format (`.stl`/`.obj`/`.gltf`/`.glb`/`.mtl`/`.usdz`) | decode → re-encode through `Mesh3DRegistry` |
+| 3D format | 3D format (`.stl`/`.obj`/`.gltf`/`.glb`/`.mtl`/`.usdz`/`.fbx`) | decode → re-encode through `Mesh3DRegistry` |
 | 3D format | raster (`.png`/`.jpg`/`.bmp`/`.webp`, or any extension the registry has a still-image encoder for) | software-render the scene to RGBA, encode through `oxideav-image` |
 | 3D format | other extension (`.svg`, `.mp4`, `.ico`, …) | error with did-you-mean hint |
 | 3D format | output with `%d` template | error — 3D scenes are single-document |
 
-USDZ now round-trips both ways (encoder ships in `oxideav-usdz` 0.0.1).
+FBX output uses the binary encoding. Both ASCII and binary FBX inputs are supported.
 3D→raster rendering uses a tiny built-in software rasteriser with
 flat / wireframe / Gouraud / Phong shading, two debug visualisations
 (`normal-debug`, `depth-debug`), an N×N supersampling anti-aliasing
@@ -505,6 +505,7 @@ oxideav convert cube.stl cube.obj
 oxideav convert model.obj model.gltf
 oxideav convert scene.gltf scene.glb
 oxideav convert archive.usdz extracted.gltf
+oxideav convert cube.stl cube.fbx
 
 # 3D-asset per-format encoder options
 oxideav convert cube.stl  -stl-format ascii  cube-readable.stl
@@ -529,7 +530,7 @@ silently picking one.
 | Raster image | container, codec, width, height, bit_depth, color_space, alpha, frame_rate (animated), container metadata (title, artist, etc.) |
 | PDF | is_encrypted, page_count, per-page width_pt × height_pt × orientation_deg, embedded_image_count, document-info dictionary (title, author, subject, keywords, creator, producer, creation_date, modification_date) |
 | SVG | width_pt, height_pt, embedded_image_count |
-| 3D (STL/OBJ/glTF/GLB/USDZ/MTL) | mesh_count, primitive_count, vertex_count, triangle_count, material_count, texture_count, animation_count, skin_count, node_count, root_count, topologies, bounding_box (computed from positions), per-mesh detail (name + counts + bbox), per-material name, per-animation name + duration_s + channel_count |
+| 3D (STL/OBJ/glTF/GLB/USDZ/MTL/FBX) | mesh_count, primitive_count, vertex_count, triangle_count, material_count, texture_count, animation_count, skin_count, node_count, root_count, topologies, bounding_box (computed from positions), per-mesh detail (name + counts + bbox), per-material name, per-animation name + duration_s + channel_count |
 | Audio | container, codec, sample_rate_hz, channels, channel_layout, bit_depth, sample_format, duration_s, bit_rate, container metadata (title, artist, album, etc. via `Demuxer::metadata()`) |
 | Video | container, codec, per-stream width × height × bit_depth × color_space × alpha × frame_rate_fps × duration_s, container metadata |
 
@@ -569,7 +570,7 @@ Levenshtein-distance hint:
 
 ```
 $ oxideav convert model.gtlf out.obj
-convert: no 3D decoder registered for input extension '.gtlf' (did you mean '.gltf'?) (known: .stl, .obj, .gltf, .glb, .usdz, .mtl)
+convert: no 3D decoder registered for input extension '.gtlf' (did you mean '.gltf'?) (known: .stl, .obj, .gltf, .glb, .usdz, .mtl, .fbx)
 ```
 
 The same helper now also fires on unknown-flag errors, so a

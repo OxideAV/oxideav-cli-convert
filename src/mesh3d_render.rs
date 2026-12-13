@@ -5,8 +5,7 @@
 //! `.webp`), the [`mesh3d_runner`](crate::mesh3d_runner) refuses
 //! (encoders only cover same-class round-trips). This module bridges
 //! the gap: decode the input through the same [`Mesh3DRegistry`]
-//! populated by [`oxideav_meta::populate_mesh3d_registry`] (plus our
-//! direct FBX wiring — meta 0.0.1 didn't know about FBX yet),
+//! populated by [`oxideav_meta::populate_mesh3d_registry`],
 //! rasterise the [`Scene3D`](oxideav_mesh3d::Scene3D) with the [`oxideav-render`][r] scanline
 //! backend, then hand the resulting [`RgbaImage`] to the shared
 //! `raster_io` encoders.
@@ -106,7 +105,7 @@ pub fn run(
     }
 
     let mut registry = Mesh3DRegistry::new();
-    crate::mesh3d_runner::populate_registry(&mut registry);
+    oxideav_meta::populate_mesh3d_registry(&mut registry);
     let mut decoder = registry.decoder_for_extension(&in_ext).ok_or_else(|| {
         Error::unsupported(format!(
             "convert: no 3D decoder registered for input extension '.{in_ext}'"

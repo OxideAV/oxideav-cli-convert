@@ -1,7 +1,7 @@
 //! 3D-asset side-channel for the convert verb.
 //!
 //! When `convert` sees an input whose extension is `.stl` / `.obj` /
-//! `.gltf` / `.glb` / `.usdz`, it bypasses the regular
+//! `.gltf` / `.glb` / `.usdz` / `.mtl` / `.fbx`, it bypasses the regular
 //! [`oxideav_pipeline`] path (3D scenes don't fit the
 //! `Frame::Video` / `Frame::Audio` shape that pipeline expects) and
 //! routes the work through a [`oxideav_mesh3d::Mesh3DRegistry`]
@@ -37,23 +37,13 @@ use oxideav_mesh3d::{Mesh3DEncoder, Mesh3DRegistry};
 
 use crate::op::{GltfFormatChoice, Mesh3DOptions, StlFormatChoice};
 
-/// File extensions the 3D side-channel claims as inputs. Mirrors the
-/// extension lists the sibling format crates (stl/obj/gltf/usdz/fbx)
-/// register with the `Mesh3DRegistry`. Centralised here so input
-/// recognition stays a single source of truth. `fbx` is decode-only
-/// today (no encoder); see [`MESH3D_OUTPUT_EXTS`] for outputs.
-const MESH3D_INPUT_EXTS: &[&str] = &["stl", "obj", "gltf", "glb", "usdz", "mtl", "fbx"];
-
-/// File extensions the 3D side-channel can emit. Matches the input
-/// set: `oxideav-usdz` ships a [`UsdzEncoder`](oxideav_usdz::UsdzEncoder)
-/// alongside its decoder, so USDZ is now a round-trip target as
-/// well.
-const MESH3D_OUTPUT_EXTS: &[&str] = &["stl", "obj", "gltf", "glb", "mtl", "usdz"];
+/// Formats supported in both directions by the CLI's 3D registry.
+pub(crate) const MESH3D_EXTS: &[&str] = &["stl", "obj", "gltf", "glb", "usdz", "mtl", "fbx"];
 
 /// Returns `true` when the input path's extension matches one of the
 /// 3D formats wired into the [`Mesh3DRegistry`]. Case-insensitive.
 pub fn is_mesh3d_input(input: &str) -> bool {
-    matches_known_ext(input, MESH3D_INPUT_EXTS)
+    matches_known_ext(input, MESH3D_EXTS)
 }
 
 /// Returns `true` when the output path's extension matches one of the
@@ -61,7 +51,7 @@ pub fn is_mesh3d_input(input: &str) -> bool {
 /// reject a 3D input paired with a non-3D output before the encoder
 /// lookup fails further in.
 pub fn is_mesh3d_output(output: &str) -> bool {
-    matches_known_ext(output, MESH3D_OUTPUT_EXTS)
+    matches_known_ext(output, MESH3D_EXTS)
 }
 
 fn matches_known_ext(path: &str, set: &[&str]) -> bool {
@@ -107,7 +97,7 @@ pub fn run(input_path: &str, output_path: &str, options: &Mesh3DOptions) -> Resu
         .to_ascii_lowercase();
 
     let mut registry = Mesh3DRegistry::new();
-    populate_registry(&mut registry);
+    oxideav_meta::populate_mesh3d_registry(&mut registry);
 
     // Reject mismatched per-format flags up-front (e.g. `-stl-format ascii`
     // paired with a `.glb` output) so the user sees the actual misuse, not
@@ -115,10 +105,10 @@ pub fn run(input_path: &str, output_path: &str, options: &Mesh3DOptions) -> Resu
     validate_options_against_output(&out_ext, options)?;
 
     let mut decoder = registry.decoder_for_extension(&in_ext).ok_or_else(|| {
-        let hint = crate::suggest::format_hint(&in_ext, MESH3D_INPUT_EXTS);
+        let hint = crate::suggest::format_hint(&in_ext, MESH3D_EXTS);
         Error::unsupported(format!(
             "convert: no 3D decoder registered for input extension '.{in_ext}'{hint} (known: {})",
-            joined_known_inputs()
+            joined_known_extensions()
         ))
     })?;
     let mut encoder = pick_encoder(&registry, &out_ext, options)?;
@@ -173,10 +163,10 @@ fn pick_encoder(
         _ => {}
     }
     registry.encoder_for_extension(out_ext).ok_or_else(|| {
-        let hint = crate::suggest::format_hint(out_ext, MESH3D_OUTPUT_EXTS);
+        let hint = crate::suggest::format_hint(out_ext, MESH3D_EXTS);
         Error::unsupported(format!(
             "convert: no 3D encoder registered for output extension '.{out_ext}'{hint} (known: {})",
-            joined_known_outputs()
+            joined_known_extensions()
         ))
     })
 }
@@ -212,28 +202,8 @@ fn build_gltf_encoder(choice: GltfFormatChoice) -> Result<Box<dyn Mesh3DEncoder>
     Ok(Box::new(GltfEncoder::with_output(flavour)))
 }
 
-/// Build a [`Mesh3DRegistry`] populated with every 3D format the CLI
-/// knows about. Wraps [`oxideav_meta::populate_mesh3d_registry`] (which
-/// pulls stl/obj/gltf/usdz off the workspace's `3d` preset) and tacks
-/// on FBX directly — meta 0.0.1 was published before oxideav-fbx 0.0.1,
-/// so FBX hasn't propagated through meta's generated populator yet.
-/// Once a meta release knows about FBX this layer becomes a one-liner
-/// again.
-pub(crate) fn populate_registry(registry: &mut Mesh3DRegistry) {
-    oxideav_meta::populate_mesh3d_registry(registry);
-    oxideav_fbx::register(registry);
-}
-
-fn joined_known_inputs() -> String {
-    MESH3D_INPUT_EXTS
-        .iter()
-        .map(|e| format!(".{e}"))
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-fn joined_known_outputs() -> String {
-    MESH3D_OUTPUT_EXTS
+pub(crate) fn joined_known_extensions() -> String {
+    MESH3D_EXTS
         .iter()
         .map(|e| format!(".{e}"))
         .collect::<Vec<_>>()
@@ -267,6 +237,7 @@ mod tests {
         assert!(is_mesh3d_output("out.mtl"));
         assert!(is_mesh3d_output("out.usdz"));
         assert!(is_mesh3d_output("out.USDZ"));
+        assert!(is_mesh3d_output("out.FBX"));
         assert!(!is_mesh3d_output("out.png"));
     }
 

@@ -142,11 +142,12 @@ pub fn decide_with(plan: &ConvertPlan, ctx: Option<&RuntimeContext>) -> Result<R
         // Anything else (e.g. .pdf, .svg, .mp4, …): pairing-mismatch
         // error with a did-you-mean hint over the 3D-output set.
         let out_ext = plan.output.rsplit('.').next().unwrap_or("");
-        let hint =
-            crate::suggest::format_hint(out_ext, &["stl", "obj", "gltf", "glb", "mtl", "usdz"]);
+        let hint = crate::suggest::format_hint(out_ext, crate::mesh3d_runner::MESH3D_EXTS);
         return Err(Error::invalid(format!(
-            "convert: 3D input '{}' must pair with a 3D output (.stl/.obj/.gltf/.glb/.mtl/.usdz) OR a raster output (.png/.jpg/.bmp/.webp, or any registered still-image format); got '{}'{hint}",
-            plan.input, plan.output
+            "convert: 3D input '{}' must pair with a 3D output ({}) or a raster output (.png/.jpg/.bmp/.webp, or any registered still-image format); got '{}'{hint}",
+            plan.input,
+            crate::mesh3d_runner::joined_known_extensions(),
+            plan.output
         )));
     }
 
@@ -283,7 +284,7 @@ mod tests {
     #[test]
     fn mesh3d_to_mesh3d_covers_the_full_output_set() {
         for out in [
-            "out.stl", "out.obj", "out.gltf", "out.glb", "out.mtl", "out.usdz",
+            "out.stl", "out.obj", "out.gltf", "out.glb", "out.mtl", "out.usdz", "out.fbx",
         ] {
             assert_eq!(
                 route_of("cube.stl", out),
@@ -324,12 +325,8 @@ mod tests {
 
     #[cfg(feature = "mesh3d")]
     #[test]
-    fn fbx_is_input_only_no_same_class_reencode() {
-        // FBX has a decoder but no encoder in the workspace; `.fbx`
-        // output is NOT in the 3D-output set and classify_output
-        // rejects it, so the pairing falls through to the typed error.
-        let msg = err_of("rig.fbx", "out.fbx");
-        assert!(msg.contains("must pair with"), "got: {msg}");
+    fn fbx_round_trips_through_the_mesh_registry() {
+        assert_eq!(route_of("rig.fbx", "out.FBX"), Route::Mesh3dToMesh3d);
     }
 
     #[cfg(feature = "mesh3d")]
