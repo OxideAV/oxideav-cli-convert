@@ -236,8 +236,12 @@ pub fn run_with_preferences(
                         .with_codec_preferences(prefs.clone())
                         .run()?;
                     eprintln!(
-                        "convert: {} packet(s) read, {} frame(s) decoded, {} frame(s) written",
-                        stats.packets_read, stats.frames_decoded, stats.frames_written
+                        "convert: {} packet(s) read, {} frame(s) decoded, {} packet(s) encoded, {} packet(s) copied, {} raw frame(s) written",
+                        stats.packets_read,
+                        stats.frames_decoded,
+                        stats.packets_encoded,
+                        stats.packets_copied,
+                        stats.frames_written
                     );
                     if timing {
                         timing::report(&[

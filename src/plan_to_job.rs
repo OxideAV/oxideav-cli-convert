@@ -657,9 +657,6 @@ fn lower_op(chain: TrackInput, op: &Op, sink: &mut SinkSide, absorb_canvas: bool
             chain
         }
         Op::Quality(q) => {
-            // Codec-specific key; the encoder drops it when
-            // unsupported.  Use `quality` for JPEG/WebP, `crf`
-            // could be added by a later pass for h264/h265.
             sink.codec_params["quality"] = json!(q);
             sink.quality = Some((*q).min(100) as u8);
             chain
@@ -924,9 +921,8 @@ fn finish_job(
     if sink.strip_metadata {
         sink.codec_params["strip_metadata"] = json!(true);
     }
-    if let Some(ref f) = sink.format_override {
-        sink.codec_params["format"] = json!(f);
-    }
+    // `-format` selects an output target here. A codec's own `format`
+    // option (e.g. H.264 packet framing) is independent.
 
     // A sequence-brand output (`.heics` / `.heifs` / `.avifs`) fed by a
     // timed source codes that source's frames as a video track for the
@@ -935,6 +931,9 @@ fn finish_job(
     if plan.output_template.is_none()
         && let Some((codec, ordinal)) = sequence_output(plan, ctx, &sink, probed.as_deref())
     {
+        for (k, v) in sink.encoder_opts {
+            sink.codec_params[k] = json!(v);
+        }
         let mut notes = Vec::new();
         notes.push(format!(
                 "convert: note: '{}' is an image sequence; coding the frames of video stream #{ordinal} as {codec} into its track",
@@ -1402,14 +1401,24 @@ fn sequence_output(
         .format_override
         .clone()
         .or_else(|| ext_of(&plan.output).map(str::to_string))?;
-    let codec = image_sink::sequence_codec(&ext, ctx)?;
-    let video: Vec<StreamInfo> = probed?
+    sequence_track(&ext, probed?, ctx).map(|(codec, ordinal, _)| (codec, ordinal))
+}
+
+/// Select the video encoder and first timed video stream for a HEIF
+/// sequence extension. Return both its video ordinal (job selector)
+/// and its source index (transcode route), skipping any cover image.
+pub fn sequence_track(
+    ext: &str,
+    streams: &[StreamInfo],
+    ctx: &RuntimeContext,
+) -> Option<(&'static str, usize, u32)> {
+    let codec = image_sink::sequence_codec(ext, ctx)?;
+    let (ordinal, stream) = streams
         .iter()
         .filter(|s| s.params.media_type == MediaType::Video)
-        .cloned()
-        .collect();
-    let ordinal = video.iter().position(|s| !image_sink::is_still(s))?;
-    Some((codec, ordinal))
+        .enumerate()
+        .find(|(_, s)| !image_sink::is_still(s))?;
+    Some((codec, ordinal, stream.index))
 }
 
 /// Whether [`tap_job`] can write this still output: the source
@@ -3128,10 +3137,36 @@ mod tests {
         assert_eq!(track.codec.as_deref(), Some("png_codec"));
     }
 
-    /// `-format FMT` override seeds the codec params bag plus the
-    /// registry-resolved codec; mirrors `plan_to_job`'s shape.
     #[test]
-    fn render3d_format_override_threads_through_to_codec_params() {
+    fn sequence_track_uses_the_timed_video_index_after_a_cover() {
+        use oxideav_core::{CodecInfo, CodecParameters, TimeBase};
+        let mut ctx = RuntimeContext::new();
+        ctx.codecs
+            .register(CodecInfo::new("av1".into()).encoder(|_| unreachable!()));
+        let cover = StreamInfo {
+            index: 3,
+            params: CodecParameters::video("heif".into()),
+            time_base: TimeBase::SECONDS,
+            start_time: None,
+            duration: Some(1),
+        };
+        let timed = StreamInfo {
+            index: 7,
+            time_base: TimeBase::MILLIS,
+            duration: Some(2000),
+            ..cover.clone()
+        };
+        assert_eq!(
+            sequence_track("avifs", std::slice::from_ref(&cover), &ctx),
+            None
+        );
+        let streams = [cover, timed];
+        assert_eq!(sequence_track("AVIFS", &streams, &ctx), Some(("av1", 1, 7)));
+        assert_eq!(sequence_track("avif", &streams, &ctx), None);
+    }
+
+    #[test]
+    fn render3d_format_override_selects_the_codec_only() {
         let mut ctx = RuntimeContext::new();
         ctx.containers.register_extension("jpg", "jpeg_codec");
         let plan = render3d_plan(
@@ -3143,7 +3178,7 @@ mod tests {
         let job = plan_to_render3d_job(&plan, &ctx).unwrap();
         let track = &job.outputs.values().next().unwrap().all[0];
         assert_eq!(track.codec.as_deref(), Some("jpeg_codec"));
-        assert_eq!(track.params["format"], "jpg");
+        assert!(track.params.get("format").is_none());
     }
 
     /// `-define KEY=VALUE` lands on codec params on the 3D path same as
