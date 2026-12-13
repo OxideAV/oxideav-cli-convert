@@ -1550,6 +1550,7 @@ fn tap_job(
     let threads = plan.execution_context().threads;
     let metadata = carried_metadata(ctx, &container, &codec, &sink.metadata, notes);
     let tap = TapSpec {
+        input: plan.input.clone(),
         codec,
         container,
         options,

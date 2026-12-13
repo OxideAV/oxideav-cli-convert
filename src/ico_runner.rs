@@ -35,8 +35,6 @@
 // API ships, then migrate.
 #![allow(deprecated)]
 
-use std::fs;
-
 use oxideav_core::{Error, PixelFormat, Result, RuntimeContext, VideoFrame, VideoPlane};
 use oxideav_ico::{IconImage, IconType, WriteOptions, write_ico};
 use oxideav_image_filter::{ImageFilter, Resize, VideoStreamParams};
@@ -86,8 +84,7 @@ pub fn run(plan: &ConvertPlan, ctx: &RuntimeContext) -> Result<()> {
 
     let bytes = write_ico(IconType::Ico, &images, WriteOptions::default())
         .map_err(|e| Error::invalid(format!("convert: ICO encode failed: {e:?}")))?;
-    fs::write(&plan.output, bytes)
-        .map_err(|e| Error::invalid(format!("convert: failed to write {}: {e}", plan.output)))?;
+    crate::output::write(&plan.output, bytes)?;
     Ok(())
 }
 

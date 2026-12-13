@@ -31,8 +31,7 @@
 //! `OXIDEAV_CONVERT_TIMING=1` prints per-stage wall-clock spans to
 //! stderr: plan, first-frame arrival, encode, mux + write.
 
-use std::fs::File;
-use std::path::Path;
+use crate::output::Pending;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::time::{Duration, Instant};
 
@@ -56,6 +55,7 @@ const WRITER_STOPPED: &str = "frame writer stopped";
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct TapSpec {
+    pub(crate) input: String,
     /// Encoder codec id (`png`, `heif`, …).
     pub codec: String,
     /// Muxer (container) name for the output.
@@ -136,14 +136,7 @@ pub fn run(
             .with_sink_override(TAP_SINK, Box::new(sink))
             .run();
         let written = writer.join().unwrap_or_else(|payload| {
-            // An encoder or muxer panic: the in-flight single output
-            // is removed (the writer's own error paths do the same;
-            // unwinding skipped them), and the panic text travels
-            // with the error. `Other` — the umbrella CLI's "anything
-            // else" exit — because a panic is no typed class.
-            if spec.template.is_none() {
-                let _ = std::fs::remove_file(&spec.output);
-            }
+            // Unwinding drops only the staging files owned by the writer.
             let what = payload
                 .downcast_ref::<&str>()
                 .map(|s| s.to_string())
@@ -159,7 +152,14 @@ pub fn run(
         // specific error then. Any other executor failure is the root
         // cause (the writer merely saw the channel close early).
         match (exec, written) {
-            (Ok(es), Ok(ts)) => Ok((es, ts)),
+            (Ok(es), Ok((ts, pending))) => {
+                // A closed channel may mean that the upstream decoder failed.
+                // Publish only after both sides have reported success.
+                for file in pending {
+                    file.commit()?;
+                }
+                Ok((es, ts))
+            }
             (Err(e), Err(w)) if e.to_string().contains(WRITER_STOPPED) => Err(w),
             (Err(e), _) => Err(e),
             (Ok(_), Err(w)) => Err(w),
@@ -207,90 +207,79 @@ fn write_frames(
     ctx: &RuntimeContext,
     spec: &TapSpec,
     start: Instant,
-) -> Result<TapStats> {
+) -> Result<(TapStats, Vec<Pending>)> {
+    let mut pending = Vec::new();
     let mut stats = TapStats::default();
     let mut single: Option<OpenFile> = None;
-    let result = (|| {
-        for frame in rx.iter() {
-            stats.first_frame.get_or_insert_with(|| start.elapsed());
-            let frame = if spec.strip_metadata {
-                strip_frame(frame)
-            } else {
-                frame
-            };
-            let frame = if spec.expand_palette {
-                expand_palette(frame, spec)?
-            } else {
-                frame
-            };
-            let Frame::Video(ref vf) = frame else {
-                continue;
-            };
-            let (w, h) = match spec.dims {
-                Some(d) => d,
-                None => frame_dims(vf, spec.frame_format).ok_or_else(|| {
-                    Error::unsupported(format!(
-                        "convert: cannot infer the frame geometry of a {:?} frame after the filter ops",
-                        spec.frame_format
-                    ))
-                })?,
-            };
-            match &spec.template {
-                Some(t) => {
-                    let path = t.expand(stats.frames as usize);
-                    let mut f = OpenFile::create(ctx, spec, &path, w, h, vf, &mut stats)?;
-                    f.push(&frame, &mut stats)?;
-                    f.finish(&mut stats)?;
-                    stats.files += 1;
-                }
-                None => {
-                    if single.is_none() {
-                        single = Some(OpenFile::create(
-                            ctx,
-                            spec,
-                            &spec.output,
-                            w,
-                            h,
-                            vf,
-                            &mut stats,
-                        )?);
-                    }
-                    single
-                        .as_mut()
-                        .expect("opened above")
-                        .push(&frame, &mut stats)?;
-                }
+    for frame in rx.iter() {
+        stats.first_frame.get_or_insert_with(|| start.elapsed());
+        let frame = if spec.strip_metadata {
+            strip_frame(frame)
+        } else {
+            frame
+        };
+        let frame = if spec.expand_palette {
+            expand_palette(frame, spec)?
+        } else {
+            frame
+        };
+        let Frame::Video(ref vf) = frame else {
+            continue;
+        };
+        let (w, h) = match spec.dims {
+            Some(d) => d,
+            None => frame_dims(vf, spec.frame_format).ok_or_else(|| {
+                Error::unsupported(format!(
+                    "convert: cannot infer the frame geometry of a {:?} frame after the filter ops",
+                    spec.frame_format
+                ))
+            })?,
+        };
+        match &spec.template {
+            Some(t) => {
+                let path = t.expand(stats.frames as usize);
+                let mut f = OpenFile::create(ctx, spec, &path, w, h, vf, &mut stats)?;
+                f.push(&frame, &mut stats)?;
+                pending.push(f.finish(&mut stats)?);
+                stats.files += 1;
             }
-            stats.frames += 1;
+            None => {
+                if single.is_none() {
+                    single = Some(OpenFile::create(
+                        ctx,
+                        spec,
+                        &spec.output,
+                        w,
+                        h,
+                        vf,
+                        &mut stats,
+                    )?);
+                }
+                single
+                    .as_mut()
+                    .expect("opened above")
+                    .push(&frame, &mut stats)?;
+            }
         }
-        if let Some(f) = single.take() {
-            f.finish(&mut stats)?;
-            stats.files += 1;
-        }
-        if stats.frames == 0 {
-            return Err(Error::invalid(
-                "convert: the selected stream produced no frames; nothing written",
-            ));
-        }
-        Ok(())
-    })();
-    if let Err(e) = result {
-        // Drop the half-written single output (fan-out files that were
-        // completed stay; the one in flight is removed by `create`'s
-        // guard on its own failure paths).
-        if let Some(f) = single.take() {
-            f.abandon();
-        }
-        return Err(e);
+        stats.frames += 1;
     }
-    Ok(stats)
+    if let Some(f) = single.take() {
+        pending.push(f.finish(&mut stats)?);
+        stats.files += 1;
+    }
+    if stats.frames == 0 {
+        return Err(Error::invalid(
+            "convert: the selected stream produced no frames; nothing written",
+        ));
+    }
+    Ok((stats, pending))
 }
 
 /// One output file: an encoder feeding a muxer.
 struct OpenFile {
-    path: String,
     encoder: Box<dyn oxideav_core::Encoder>,
     muxer: Box<dyn oxideav_core::Muxer>,
+    pending: Pending,
 }
 
 impl OpenFile {
@@ -355,22 +344,11 @@ impl OpenFile {
         let t = Instant::now();
         // The I/O class survives (permission denied, missing directory):
         // the CLI maps `Error::Io` kinds to its typed exit codes.
-        let file = File::create(path).map_err(|e| {
-            Error::Io(std::io::Error::new(
-                e.kind(),
-                format!("convert: failed to create {path}: {e}"),
-            ))
-        })?;
-        let muxer = ctx
+        crate::output::check(&spec.input, path)?;
+        let (pending, file) = Pending::create(path)?;
+        let mut muxer = ctx
             .containers
-            .open_muxer(&spec.container, Box::new(file), &[stream]);
-        let mut muxer = match muxer {
-            Ok(m) => m,
-            Err(e) => {
-                let _ = std::fs::remove_file(path);
-                return Err(e);
-            }
-        };
+            .open_muxer(&spec.container, Box::new(file), &[stream])?;
         // Container string pairs go in before the header (most formats
         // write their text block there). `Unsupported` is the
         // contract's "not carried", never a failure of the write; any
@@ -378,21 +356,13 @@ impl OpenFile {
         if !spec.metadata.is_empty() {
             match muxer.set_metadata(&spec.metadata) {
                 Ok(()) | Err(Error::Unsupported(_)) => {}
-                Err(e) => {
-                    drop(muxer);
-                    let _ = std::fs::remove_file(path);
-                    return Err(e);
-                }
+                Err(e) => return Err(e),
             }
         }
-        if let Err(e) = muxer.write_header() {
-            drop(muxer);
-            let _ = std::fs::remove_file(path);
-            return Err(e);
-        }
+        muxer.write_header()?;
         stats.mux += t.elapsed();
         Ok(OpenFile {
-            path: path.to_string(),
+            pending,
             encoder,
             muxer,
         })
@@ -423,29 +393,16 @@ impl OpenFile {
         }
     }
 
-    fn finish(mut self, stats: &mut TapStats) -> Result<()> {
-        let path = self.path.clone();
-        let done = (|| {
-            let t = Instant::now();
-            self.encoder.flush()?;
-            stats.encode += t.elapsed();
-            self.drain(stats)?;
-            let t = Instant::now();
-            self.muxer.write_trailer()?;
-            stats.mux += t.elapsed();
-            Ok(())
-        })();
-        if done.is_err() {
-            drop(self);
-            let _ = std::fs::remove_file(&path);
-        }
-        done
-    }
-
-    fn abandon(self) {
-        let path = self.path.clone();
-        drop(self);
-        let _ = std::fs::remove_file(Path::new(&path));
+    fn finish(mut self, stats: &mut TapStats) -> Result<Pending> {
+        let t = Instant::now();
+        self.encoder.flush()?;
+        stats.encode += t.elapsed();
+        self.drain(stats)?;
+        let t = Instant::now();
+        self.muxer.write_trailer()?;
+        drop(self.muxer);
+        stats.mux += t.elapsed();
+        Ok(self.pending)
     }
 }
 

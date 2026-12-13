@@ -48,6 +48,8 @@ mesh3d = [
 ico = ["dep:oxideav-ico"]
 
 [dependencies]
+same-file = "1"
+tempfile = "3.15"
 oxideav-core = "0.1.41"
 oxideav-source = "0.1"
 oxideav-pipeline = "0.1"

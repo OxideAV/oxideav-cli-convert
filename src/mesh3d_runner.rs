@@ -127,8 +127,7 @@ pub fn run(input_path: &str, output_path: &str, options: &Mesh3DOptions) -> Resu
         .map_err(|e| Error::invalid(format!("convert: failed to read {input_path}: {e}")))?;
     let scene = decoder.decode(&bytes)?;
     let out_bytes = encoder.encode(&scene)?;
-    fs::write(output_path, out_bytes)
-        .map_err(|e| Error::invalid(format!("convert: failed to write {output_path}: {e}")))?;
+    crate::output::write(output_path, out_bytes)?;
     Ok(())
 }
 

@@ -119,9 +119,7 @@ pub fn run(plan: &ConvertPlan, ctx: &RuntimeContext) -> Result<()> {
             };
             let bytes = write_pdf_from_scene(&out_scene)
                 .map_err(|e| Error::invalid(format!("convert: failed to write PDF: {e:?}")))?;
-            fs::write(&plan.output, bytes).map_err(|e| {
-                Error::invalid(format!("convert: failed to write {}: {e}", plan.output))
-            })?;
+            crate::output::write(&plan.output, bytes)?;
             Ok(())
         }
 
@@ -131,8 +129,8 @@ pub fn run(plan: &ConvertPlan, ctx: &RuntimeContext) -> Result<()> {
             for (out_idx, page) in selected.iter().enumerate() {
                 let bytes = write_svg(&page.content);
                 let path = tmpl.expand(out_idx);
-                fs::write(&path, bytes)
-                    .map_err(|e| Error::invalid(format!("convert: failed to write {path}: {e}")))?;
+                crate::output::check(&plan.input, &path)?;
+                crate::output::write(&path, bytes)?;
             }
             Ok(())
         }
@@ -141,9 +139,7 @@ pub fn run(plan: &ConvertPlan, ctx: &RuntimeContext) -> Result<()> {
         (OutputClass::Vector, false, _) => {
             if selected.len() == 1 {
                 let bytes = write_svg(&selected[0].content);
-                fs::write(&plan.output, bytes).map_err(|e| {
-                    Error::invalid(format!("convert: failed to write {}: {e}", plan.output))
-                })?;
+                crate::output::write(&plan.output, bytes)?;
                 Ok(())
             } else {
                 Err(Error::invalid(format!(
@@ -160,6 +156,7 @@ pub fn run(plan: &ConvertPlan, ctx: &RuntimeContext) -> Result<()> {
             for (out_idx, page) in selected.iter().enumerate() {
                 let img = render_page_to_rgba(page, &plan.ops)?;
                 let path = tmpl.expand(out_idx);
+                crate::output::check(&plan.input, &path)?;
                 encode_raster_to_path(ctx, &img, &path, &plan.ops)?;
             }
             Ok(())

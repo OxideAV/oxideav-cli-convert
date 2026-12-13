@@ -26,9 +26,6 @@
 //!   transparent`) so both the PDF runner and the 3D-render runner
 //!   honour `-alpha` identically.
 
-use std::fs;
-use std::path::Path;
-
 use oxideav_core::{
     CodecId, CodecParameters, Error, PixelFormat, Result, RuntimeContext, VideoPlane,
 };
@@ -255,8 +252,7 @@ pub fn encode_raster_to_path(
     ops: &[Op],
 ) -> Result<()> {
     let bytes = encode_raster(ctx, img, path, ops)?;
-    fs::write(Path::new(path), bytes)
-        .map_err(|e| Error::invalid(format!("convert: failed to write {path}: {e}")))?;
+    crate::output::write(path, bytes)?;
     Ok(())
 }
 

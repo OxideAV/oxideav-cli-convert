@@ -49,6 +49,7 @@ pub mod mesh3d_render;
 #[doc(hidden)]
 pub mod mesh3d_runner;
 pub mod op;
+mod output;
 #[doc(hidden)]
 pub mod pdf_runner;
 #[doc(hidden)]
@@ -117,6 +118,10 @@ pub fn run_with_preferences(
     // the `route` module docs for the precedence order and why input
     // classification outranks output classification.
     let route = route::decide_with(&plan, Some(ctx))?;
+    if !matches!(route, Route::Help | Route::Probe | Route::Ping) && plan.output_template.is_none()
+    {
+        output::check(&plan.input, &plan.output)?;
+    }
     // Allow / deny lists: refused before any decoder exists. The
     // pipeline planner and the gateway-backed readers check again on
     // their own open (the lists ride the plan); the side-channels that
@@ -233,6 +238,7 @@ pub fn run_with_preferences(
                 None => {
                     let t1 = std::time::Instant::now();
                     let stats = oxideav_pipeline::Executor::new(&planned.job, ctx)
+                        .with_discard_failed_outputs(true)
                         .with_codec_preferences(prefs.clone())
                         .run()?;
                     eprintln!(
