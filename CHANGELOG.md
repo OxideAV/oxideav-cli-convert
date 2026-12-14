@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.13](https://github.com/OxideAV/oxideav-cli-convert/compare/v0.0.12...v0.0.13) - 2026-12-14
+
+### Fixed
+
+- use the pipeline staging writer for direct conversions and frame exports
+
 ### Fixed
 
 - Use the pipeline output writer for direct conversions and frame exports, including fullrust builds. This also checks nested input aliases.
