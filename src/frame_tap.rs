@@ -345,7 +345,7 @@ impl OpenFile {
         // The I/O class survives (permission denied, missing directory):
         // the CLI maps `Error::Io` kinds to its typed exit codes.
         crate::output::check(&spec.input, path)?;
-        let (pending, file) = Pending::create(path)?;
+        let (pending, file) = crate::output::create(path)?;
         let mut muxer = ctx
             .containers
             .open_muxer(&spec.container, Box::new(file), &[stream])?;

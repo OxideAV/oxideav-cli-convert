@@ -38,11 +38,9 @@ mesh3d = [
 ico = ["dep:oxideav-ico"]
 
 [dependencies]
-same-file = "1"
-tempfile = "3.15"
 oxideav-core = "0.1.41"
 oxideav-source = ">=0.1.6, <0.3"
-oxideav-pipeline = ">=0.1.15, <0.3"
+oxideav-pipeline = "0.2"
 oxideav-image-filter = "0.1.4"
 oxideav-generator = { version = "0.1", optional = true }
 # Scene-aware inputs (PDF reader → Scene with pages) + per-page fan-out.
@@ -88,6 +86,7 @@ indexmap = "2"
 serde_json = "1"
 
 [dev-dependencies]
+tempfile = "3.15"
 # Register the image formats under test explicitly so tests also run
 # without the optional 3D registry or the default codec bundles.
 oxideav-png = "0.1"

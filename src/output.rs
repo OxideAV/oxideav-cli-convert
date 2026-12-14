@@ -1,93 +1,25 @@
 //! Output paths for the writers that bypass the job executor.
 
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use oxideav_core::{Error, Result};
-use oxideav_source::FileScope;
+use oxideav_core::Result;
+use oxideav_pipeline::sinks::{StagedOutput, check_output_path};
 
 /// Protect a concrete output, including expanded page or frame templates.
 pub(crate) fn check(input: &str, output: &str) -> Result<()> {
-    let path = Path::new(output);
-    if path.try_exists()?
-        && let Ok(source) = FileScope::permissive().resolve(input)
-        && same_file::is_same_file(source, path)?
-    {
-        return Err(Error::invalid(format!(
-            "output {output} aliases input {input}"
-        )));
-    }
-    Ok(())
+    check_output_path(input, Path::new(output))
 }
 
-pub(crate) struct Pending {
-    path: PathBuf,
-    part: tempfile::TempPath,
-}
+pub(crate) type Pending = StagedOutput;
 
-impl Pending {
-    pub fn create(path: &str) -> Result<(Self, File)> {
-        let target = Path::new(path);
-        let dir = target
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        let mut builder = tempfile::Builder::new();
-        builder.prefix(".oxideav-").suffix(".oxideav-part");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            builder.permissions(fs::Permissions::from_mode(0o666));
-        }
-        let stage = builder.tempfile_in(dir).map_err(|e| {
-            Error::Io(std::io::Error::new(
-                e.kind(),
-                format!("convert: failed to create {path}: {e}"),
-            ))
-        })?;
-        match fs::symlink_metadata(target) {
-            Ok(meta) if !meta.is_file() => {
-                return Err(Error::invalid(format!(
-                    "convert: {path} is not a regular file"
-                )));
-            }
-            Ok(meta) if meta.permissions().readonly() => {
-                return Err(Error::Io(std::io::Error::new(
-                    std::io::ErrorKind::PermissionDenied,
-                    format!("convert: {path} is read-only"),
-                )));
-            }
-            Ok(meta) => stage.as_file().set_permissions(meta.permissions())?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e.into()),
-        }
-        let (file, part) = stage.into_parts();
-        Ok((
-            Self {
-                path: target.to_owned(),
-                part,
-            },
-            file,
-        ))
-    }
-
-    pub fn commit(self) -> Result<()> {
-        self.part.persist(&self.path).map_err(|e| {
-            Error::Io(std::io::Error::new(
-                e.error.kind(),
-                format!(
-                    "convert: failed to replace {}: {}",
-                    self.path.display(),
-                    e.error
-                ),
-            ))
-        })
-    }
+pub(crate) fn create(path: &str) -> Result<(Pending, File)> {
+    StagedOutput::create(Path::new(path))
 }
 
 pub(crate) fn write(path: &str, bytes: impl AsRef<[u8]>) -> Result<()> {
-    let (stage, mut file) = Pending::create(path)?;
+    let (stage, mut file) = create(path)?;
     file.write_all(bytes.as_ref())?;
     file.flush()?;
     drop(file);
