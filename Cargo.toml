@@ -56,7 +56,7 @@ oxideav-pixfmt = "0.1"
 # `RuntimeContext`, so every image crate registered there (png, bmp,
 # jpeg, webp, gif, tiff, qoi, heif, …) is readable and writable here
 # without a per-format dependency. No format crate is pulled directly.
-oxideav-image = ">=0.0.7, <0.0.9"
+oxideav-image = "0.0"
 # SVG writer for the per-page vector output path (PDF→SVG, no raster).
 oxideav-svg = ">=0.2, <0.4"
 # Use just the 3D preset, keeping the full codec bundles optional.
@@ -100,6 +100,6 @@ oxideav-qoi = ">=0.1.7, <0.3"
 # encoder on the heif muxer, `.heics` sequences): the production path
 # the gateway's codec pick, metadata carriage and quality ladder are
 # proved on.
-oxideav-heif = ">=0.0.15, <0.0.17"
-oxideav-avif = ">=0.0.18, <0.0.21"
+oxideav-heif = "0.0"
+oxideav-avif = "0.0"
 oxideav-h265 = "0.0"

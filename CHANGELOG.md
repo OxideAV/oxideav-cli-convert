@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The `oxideav-image`, `oxideav-heif` and `oxideav-avif` requirements no longer stop below their current releases, which made a workspace build carry a second, older copy of each.
+
 ## [0.0.13](https://github.com/OxideAV/oxideav-cli-convert/compare/v0.0.12...v0.0.13) - 2026-12-14
 
 ### Fixed
