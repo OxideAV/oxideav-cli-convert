@@ -38,7 +38,7 @@ mesh3d = [
 ico = ["dep:oxideav-ico"]
 
 [dependencies]
-oxideav-core = "0.1.41"
+oxideav-core = "0.3"
 oxideav-source = ">=0.1.6, <0.3"
 oxideav-pipeline = "0.2"
 oxideav-image-filter = "0.1.4"
