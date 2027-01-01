@@ -33,6 +33,19 @@ impl Storable {
 
 /// `(container, media type, storable source codecs, default codec)`.
 const DEFAULTS: &[(&str, MediaType, Storable, &str)] = &[
+    // Standalone captions take one track in their own text format.
+    (
+        "srt",
+        MediaType::Subtitle,
+        Storable::Only(&["subrip"]),
+        "subrip",
+    ),
+    (
+        "webvtt",
+        MediaType::Subtitle,
+        Storable::Only(&["webvtt"]),
+        "webvtt",
+    ),
     // WebM: VP8 / VP9 / AV1 video, Opus / Vorbis audio only.
     (
         "webm",
@@ -145,13 +158,14 @@ pub fn plan_tracks(
     streams: &[StreamInfo],
 ) -> Option<Vec<(MediaType, u32, Option<String>)>> {
     let mut any_encode = false;
-    let mut ordinals: [u32; 2] = [0, 0];
+    let mut ordinals = [0u32; 3];
     let mut out = Vec::new();
     for s in streams {
         let kind = s.params.media_type;
         let slot = match kind {
             MediaType::Video => 0,
             MediaType::Audio => 1,
+            MediaType::Subtitle => 2,
             _ => continue,
         };
         let ordinal = ordinals[slot];
@@ -193,6 +207,32 @@ mod tests {
             start_time: Some(0),
             params,
         }
+    }
+
+    #[test]
+    fn subtitle_tracks_keep_their_own_ordinals() {
+        let ctx = ctx_with_encoders(&["subrip", "webvtt"]);
+        let streams = [
+            stream(0, MediaType::Subtitle, "webvtt"),
+            stream(1, MediaType::Audio, "aac"),
+            stream(2, MediaType::Subtitle, "subrip"),
+        ];
+        assert_eq!(
+            plan_tracks(&ctx, "srt", &streams).unwrap(),
+            vec![
+                (MediaType::Subtitle, 0, Some("subrip".into())),
+                (MediaType::Audio, 0, None),
+                (MediaType::Subtitle, 1, None),
+            ]
+        );
+        assert_eq!(
+            track_codec(&ctx, "webvtt", MediaType::Subtitle, "subrip"),
+            Some(Some("webvtt".into()))
+        );
+        assert_eq!(
+            track_codec(&RuntimeContext::new(), "srt", MediaType::Subtitle, "webvtt"),
+            None
+        );
     }
 
     #[test]

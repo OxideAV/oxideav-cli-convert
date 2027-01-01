@@ -1101,7 +1101,7 @@ fn finish_job(
 ///   stream-copied. A single-codec output (`.flac`) encodes every kept
 ///   stream with that codec.
 ///
-/// One track per kept audio / video stream, pinned by its kind ordinal
+/// One track per kept audio, video or subtitle stream, pinned by its kind ordinal
 /// in the input. `None` keeps the single `all` track (nothing dropped,
 /// nothing to re-encode, or the input could not be probed).
 fn container_default_output(
@@ -1218,23 +1218,26 @@ fn container_default_output(
         };
         match kind {
             MediaType::Video => out.video.push(track),
-            _ => out.audio.push(track),
+            MediaType::Subtitle => out.subtitle.push(track),
+            MediaType::Audio => out.audio.push(track),
+            _ => continue,
         }
     }
     Some(out)
 }
 
 /// `(input stream index, kind, ordinal among that kind)` for every
-/// audio / video stream — the shape a track's kind-relative stream
+/// audio, video or subtitle stream — the shape a track's kind-relative stream
 /// selector addresses.
 fn kind_ordinals(streams: &[StreamInfo]) -> Vec<(u32, MediaType, u32)> {
-    let (mut video, mut audio) = (0u32, 0u32);
+    let (mut video, mut audio, mut subtitle) = (0u32, 0u32, 0u32);
     streams
         .iter()
         .filter_map(|s| {
             let counter = match s.params.media_type {
                 MediaType::Video => &mut video,
                 MediaType::Audio => &mut audio,
+                MediaType::Subtitle => &mut subtitle,
                 _ => return None,
             };
             let ordinal = *counter;
@@ -1701,6 +1704,7 @@ mod tests {
             vec![
                 (0, MediaType::Video, 0),
                 (1, MediaType::Audio, 0),
+                (2, MediaType::Subtitle, 0),
                 (3, MediaType::Audio, 1),
             ]
         );
