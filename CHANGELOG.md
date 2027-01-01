@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.16](https://github.com/OxideAV/oxideav-cli-convert/compare/v0.0.15...v0.0.16) - 2027-01-01
+
+### Fixed
+
+- plan subtitle tracks and select SubRip or WebVTT for text outputs
+
 ## [0.0.15](https://github.com/OxideAV/oxideav-cli-convert/compare/v0.0.14...v0.0.15) - 2026-12-28
 
 ### Other
