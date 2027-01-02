@@ -38,12 +38,13 @@ use std::fmt::Write as _;
 use std::fs;
 
 use oxideav_core::vector::{Group, Node, VectorFrame};
-use oxideav_core::{Error, MediaType, PixelFormat, Result, RuntimeContext, SourceOutput};
+use oxideav_core::{Error, MediaType, Result, RuntimeContext};
 use oxideav_pdf::read_pdf_to_scene;
 use oxideav_pdf::reader::DocumentReader;
 use oxideav_scene::Page;
 use oxideav_svg::parse_svg;
 
+use crate::inspect::{Source, describe_pixel_format, inspect};
 use crate::op::ConvertPlan;
 use crate::pdf_runner::is_pdf_input;
 
@@ -57,6 +58,7 @@ enum Field {
     Tag(String, String),
     /// `key: value` (integer).
     Int(&'static str, i64),
+    Unsigned(&'static str, u64),
     /// `key: value` (float; rendered with 2 decimal places by the
     /// pretty formatter and as a JSON number with the `Display`
     /// impl's default precision).
@@ -74,6 +76,7 @@ impl Field {
     fn key(&self) -> &str {
         match self {
             Self::Str(k, _)
+            | Self::Unsigned(k, _)
             | Self::Int(k, _)
             | Self::Float(k, _)
             | Self::StrList(k, _)
@@ -134,6 +137,9 @@ fn write_field_pretty(out: &mut String, field: &Field, depth: usize) {
         Field::Str(_, v) | Field::Tag(_, v) => {
             let _ = writeln!(out, " {v}");
         }
+        Field::Unsigned(_, v) => {
+            let _ = writeln!(out, " {v}");
+        }
         Field::Int(_, v) => {
             let _ = writeln!(out, " {v}");
         }
@@ -171,6 +177,9 @@ fn write_group_json(out: &mut String, fields: &[Field]) {
         out.push(':');
         match f {
             Field::Str(_, v) | Field::Tag(_, v) => write_json_string(out, v),
+            Field::Unsigned(_, v) => {
+                let _ = write!(out, "{v}");
+            }
             Field::Int(_, v) => {
                 let _ = write!(out, "{v}");
             }
@@ -799,77 +808,29 @@ fn ext_of(path: &str) -> Option<&str> {
 // ─────────────────────────── Container probe ───────────────────────────
 
 fn probe_container(plan: &ConvertPlan, ctx: &RuntimeContext) -> Result<Summary> {
-    let raw = match ctx.sources.open(&plan.input)? {
-        SourceOutput::Bytes(b) => b,
-        SourceOutput::Packets(_) => {
-            return Err(Error::unsupported(format!(
-                "convert --probe: {}: packet-shape source not supported",
-                plan.input
-            )));
+    inspect(&plan.input, ctx, "--probe", |header| {
+        let mut s = Summary::default();
+        s.push(Field::Str("path", plan.input.clone()));
+        s.push(Field::Str("kind", classify_kind(header.streams).into()));
+        match header.source {
+            Source::Container { format, size } => {
+                s.push(Field::Str("container", format));
+                s.push(Field::Unsigned("file_size_bytes", size));
+            }
+            Source::Packets => s.push(Field::Str("source", "packets".into())),
+            Source::Frames => s.push(Field::Str("source", "frames".into())),
         }
-        SourceOutput::Frames(_) => {
-            return Err(Error::unsupported(format!(
-                "convert --probe: {}: frame-shape source not supported",
-                plan.input
-            )));
+        if let Some(us) = header.duration_micros {
+            s.push(Field::Float("duration_s", us as f64 / 1_000_000.0));
         }
-        // Multi-title sources (BD-ROM, DVD-Video, multi-edition MKV)
-        // need a per-title fan-out the convert verb doesn't model;
-        // `--probe` is single-stream by design.
-        SourceOutput::MultiTitle(_) => {
-            return Err(Error::unsupported(format!(
-                "convert --probe: {}: multi-title sources are not supported",
-                plan.input
-            )));
-        }
-        // Any future `#[non_exhaustive]`-gated variant — the local
-        // umbrella's `oxideav-core` enables non_exhaustive but the
-        // currently-published crate doesn't, so the arm appears
-        // unreachable on CI. The allow keeps both builds green.
-        #[allow(unreachable_patterns)]
-        _ => {
-            return Err(Error::unsupported(format!(
-                "convert --probe: {}: source kind not supported by probe",
-                plan.input
-            )));
-        }
-    };
-    let file_size = fs::metadata(&plan.input).map(|m| m.len()).unwrap_or(0);
-    let mut handle: Box<dyn oxideav_core::ReadSeek> = Box::new(raw);
-    let ext = ext_from_uri(&plan.input);
-    let format = ctx
-        .containers
-        .probe_input(&mut *handle, ext.as_deref())
-        .map_err(|e| Error::invalid(format!("convert --probe: {}: {e}", plan.input)))?;
-    let demuxer = ctx
-        .containers
-        .open_demuxer(&format, handle, &ctx.codecs)
-        .map_err(|e| Error::invalid(format!("convert --probe: {}: {e}", plan.input)))?;
-
-    let format_label = format_label_for(&format, demuxer.format_name());
-    let streams = demuxer.streams();
-
-    let mut s = Summary::default();
-    s.push(Field::Str("path", plan.input.clone()));
-    // The stream classification picks the highest-information bucket
-    // available: video > audio > other. A movie file with both an
-    // audio and a video track reports `kind: video`; an MP3 reports
-    // `kind: audio`.
-    let kind = classify_kind(streams);
-    s.push(Field::Str("kind", kind.into()));
-    s.push(Field::Str("container", format_label));
-    s.push(Field::Int("file_size_bytes", file_size as i64));
-    s.push(Field::Int("stream_count", streams.len() as i64));
-
-    // Per-stream details: codec, media type, dimensions / sample rate
-    // / channel layout / duration, etc. The stream array is always
-    // present (even when empty) so callers iterating it don't have
-    // to special-case missing fields.
-    let stream_groups: Vec<Vec<Field>> = streams.iter().map(stream_summary_fields).collect();
-    s.push(Field::GroupList("streams", stream_groups));
-
-    s.add_metadata(demuxer.metadata());
-    Ok(s)
+        s.push(Field::Int("stream_count", header.streams.len() as i64));
+        s.push(Field::GroupList(
+            "streams",
+            header.streams.iter().map(stream_summary_fields).collect(),
+        ));
+        s.add_metadata(header.metadata);
+        s
+    })
 }
 
 fn classify_kind(streams: &[oxideav_core::StreamInfo]) -> &'static str {
@@ -932,18 +893,40 @@ fn stream_summary_fields(stream: &oxideav_core::StreamInfo) -> Vec<Field> {
             out.push(Field::Str("color_space", colorspace.into()));
             out.push(Field::Str(
                 "alpha",
-                if p.pixel_format.map(has_alpha).unwrap_or(false) {
+                if p.pixel_format.is_some_and(|pf| pf.has_alpha()) {
                     "yes".into()
                 } else {
                     "no".into()
                 },
             ));
-            if let Some(fr) = p.frame_rate {
-                out.push(Field::Float("frame_rate_fps", rational_as_f64(fr)));
+            if let Some(format) = p.pixel_format {
+                out.push(Field::Str("pixel_format", format!("{format:?}")));
             }
-            if let Some(d) = stream.duration {
-                let secs = stream.time_base.seconds_of(d);
-                out.push(Field::Float("duration_s", secs));
+            let signal = p.color_signal;
+            if let Some(full) = signal.range.full_range_flag() {
+                out.push(Field::Str(
+                    "color_range",
+                    if full { "full" } else { "limited" }.into(),
+                ));
+            }
+            for (key, id, name) in [
+                (
+                    "color_primaries",
+                    signal.primaries.0,
+                    signal.primaries.name(),
+                ),
+                ("color_transfer", signal.transfer.0, signal.transfer.name()),
+                ("color_matrix", signal.matrix.0, signal.matrix.name()),
+            ] {
+                if name != Some("unspecified") {
+                    out.push(Field::Str(
+                        key,
+                        name.map(str::to_owned).unwrap_or_else(|| id.to_string()),
+                    ));
+                }
+            }
+            if let Some(fr) = p.frame_rate {
+                out.push(Field::Float("frame_rate_fps", fr.as_f64()));
             }
         }
         MediaType::Audio => {
@@ -957,18 +940,26 @@ fn stream_summary_fields(stream: &oxideav_core::StreamInfo) -> Vec<Field> {
                 out.push(Field::Str("channel_layout", layout.to_string()));
             }
             if let Some(sf) = p.sample_format {
-                out.push(Field::Int("bit_depth", sample_format_bits(sf) as i64));
+                out.push(Field::Int("bit_depth", (sf.bytes_per_sample() * 8) as i64));
                 out.push(Field::Str("sample_format", sample_format_label(sf).into()));
-            }
-            if let Some(d) = stream.duration {
-                let secs = stream.time_base.seconds_of(d);
-                out.push(Field::Float("duration_s", secs));
-            }
-            if let Some(br) = p.bit_rate {
-                out.push(Field::Int("bit_rate", br as i64));
             }
         }
         _ => {}
+    }
+    if let Some(t) = stream.start_time {
+        out.push(Field::Float("start_time_s", stream.time_base.seconds_of(t)));
+    }
+    if let Some(d) = stream.duration {
+        out.push(Field::Float("duration_s", stream.time_base.seconds_of(d)));
+    }
+    if let Some(rate) = p.bit_rate {
+        out.push(Field::Unsigned("bit_rate", rate));
+    }
+    if let Some(lang) = &p.language {
+        out.push(Field::Str("language", lang.clone()));
+    }
+    if let Some(tag) = &p.tag {
+        out.push(Field::Str("codec_tag", tag.to_string()));
     }
     out
 }
@@ -980,58 +971,6 @@ fn media_type_label(m: MediaType) -> &'static str {
         MediaType::Subtitle => "subtitle",
         MediaType::Data => "data",
         MediaType::Unknown => "unknown",
-    }
-}
-
-fn rational_as_f64(r: oxideav_core::Rational) -> f64 {
-    r.as_f64()
-}
-
-/// Map a [`PixelFormat`] to (per-channel bit depth, color-space label).
-/// Mirrors the equivalent helper in `ping.rs` — kept duplicated rather
-/// than crossing module boundaries because the probe surface is
-/// expected to grow more colour-model variants over time.
-fn describe_pixel_format(pf: PixelFormat) -> (u8, &'static str) {
-    use PixelFormat::*;
-    match pf {
-        Rgb24 | Rgba | Bgr24 | Bgra | Argb | Abgr => (8, "sRGB"),
-        Rgb48Le | Rgba64Le => (16, "sRGB"),
-        Yuv420P | Yuv422P | Yuv444P | YuvJ420P | YuvJ422P | YuvJ444P | Nv12 | Nv21 | Yuyv422
-        | Uyvy422 | Yuva420P => (8, "sRGB"),
-        Yuv420P10Le | Yuv422P10Le | Yuv444P10Le => (10, "sRGB"),
-        Yuv420P12Le | Yuv422P12Le | Yuv444P12Le => (12, "sRGB"),
-        Gray8 | Ya8 => (8, "Gray"),
-        Gray10Le => (10, "Gray"),
-        Gray12Le => (12, "Gray"),
-        Gray16Le | Ya16Le => (16, "Gray"),
-        MonoBlack | MonoWhite => (1, "Gray"),
-        Pal8 => (8, "sRGB"),
-        Cmyk => (8, "CMYK"),
-        _ => (0, "unknown"),
-    }
-}
-
-/// Whether the named pixel format carries an explicit alpha channel.
-/// Conservative — only known-alpha variants return `true`.
-fn has_alpha(pf: PixelFormat) -> bool {
-    use PixelFormat::*;
-    matches!(
-        pf,
-        Rgba | Bgra | Argb | Abgr | Rgba64Le | Yuva420P | Ya8 | Ya16Le
-    )
-}
-
-fn sample_format_bits(sf: oxideav_core::SampleFormat) -> u8 {
-    use oxideav_core::SampleFormat::*;
-    match sf {
-        U8 | U8P | S8 => 8,
-        S16 | S16P => 16,
-        S24 => 24,
-        S32 | S32P | F32 | F32P => 32,
-        F64 | F64P => 64,
-        // `SampleFormat` is `#[non_exhaustive]`; any new variant lands
-        // here as 0 ("unknown") until the table is updated.
-        _ => 0,
     }
 }
 
@@ -1052,22 +991,6 @@ fn sample_format_label(sf: oxideav_core::SampleFormat) -> &'static str {
         F64P => "f64p",
         _ => "unknown",
     }
-}
-
-fn format_label_for(format: &str, format_name: &str) -> String {
-    let chosen = if !format_name.is_empty() {
-        format_name
-    } else {
-        format
-    };
-    chosen.to_ascii_uppercase()
-}
-
-fn ext_from_uri(uri: &str) -> Option<String> {
-    let last = uri.rsplit('/').next().unwrap_or(uri);
-    let last = last.split('?').next().unwrap_or(last);
-    let dot = last.rfind('.')?;
-    Some(last[dot + 1..].to_ascii_lowercase())
 }
 
 /// Take the page list (PDF) and an optional [`PageSelector`] and

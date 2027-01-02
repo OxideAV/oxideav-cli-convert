@@ -520,10 +520,17 @@ metadata, prints a compact summary to stdout, and skips any output
 write. Pair with `--json` for a single-line machine-readable object
 instead of the default pretty-printed `key: value` block.
 
-The flag is mutually exclusive with an output positional:
-`oxideav convert --probe in.gltf` is the supported shape; passing
-both `--probe` and an output errors with a clear message rather than
-silently picking one.
+Omit the output argument for `--probe`. Both `--probe` and `-ping`
+read headers from byte streams and inspect packet or frame sources
+without consuming a packet or frame. For example, try
+`oxideav convert --probe --json xc:red` with generators enabled.
+Reports for these sources include `source` (`packets` or `frames`)
+in place of a container name and file size.
+
+Each stream reports its start time, duration, language, codec tag and
+bit rate when known. Video streams also expose the pixel format and
+any declared colour range, primaries, transfer function and matrix.
+The reported depth of packed RGB is the widest component.
 
 | Input class | Fields surfaced |
 |---|---|

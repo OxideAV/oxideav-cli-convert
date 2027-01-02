@@ -42,6 +42,7 @@ pub mod frame_tap;
 pub mod ico_runner;
 #[doc(hidden)]
 pub mod image_sink;
+mod inspect;
 #[cfg(feature = "mesh3d")]
 #[doc(hidden)]
 pub mod mesh3d_render;
