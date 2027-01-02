@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.17](https://github.com/OxideAV/oxideav-cli-convert/compare/v0.0.16...v0.0.17) - 2027-01-02
+
+### Added
+
+- inspect packet and frame sources and report high-depth video signals
+
+### Fixed
+
+- respect PDF page selectors in conversion probes and keep document totals
+- release metadata keys after each probe and stream JSON into one buffer
+
 ## [0.0.16](https://github.com/OxideAV/oxideav-cli-convert/compare/v0.0.15...v0.0.16) - 2027-01-01
 
 ### Fixed
