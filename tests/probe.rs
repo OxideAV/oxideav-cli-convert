@@ -492,3 +492,45 @@ fn watch_with_json_parses_correctly() {
     assert!(plan.probe_watch);
     assert!(plan.probe_json);
 }
+
+#[test]
+fn selected_pdf_pages_keep_document_totals_and_original_indices() {
+    use oxideav_cli_convert::{args, ping, probe};
+    let dir = temp_dir("pdf-selector");
+    let path = dir.join("doc.pdf");
+    write_two_page_pdf(&path);
+    let plan = |sel: &str| {
+        args::parse(&[
+            "--probe".into(),
+            "--json".into(),
+            format!("{}[{sel}]", path.display()),
+        ])
+        .unwrap()
+    };
+    let ctx = ctx();
+    let input = plan("-1,0-1,0");
+    let report: serde_json::Value =
+        serde_json::from_str(&probe::render(&input, &ctx).unwrap()).unwrap();
+    assert_eq!(report["page_count"], 2);
+    assert_eq!(report["selected_page_count"], 4);
+    let pages = report["pages"].as_array().unwrap();
+    assert_eq!(pages.len(), 4);
+    let lines = ping::render(&input, &ctx).unwrap();
+    assert_eq!(lines.lines().count(), 4);
+    for ((page, line), index) in pages.iter().zip(lines.lines()).zip([1, 0, 1, 0]) {
+        assert_eq!(page["index"], index);
+        assert_eq!(page["embedded_image_count"], 0);
+        assert!(line.contains(&format!("[{index}] PDF 200x100 ")));
+    }
+    let many = plan(&["1"; 35].join(","));
+    let report: serde_json::Value =
+        serde_json::from_str(&probe::render(&many, &ctx).unwrap()).unwrap();
+    assert_eq!(report["page_count"], 2);
+    assert_eq!(report["selected_page_count"], 35);
+    assert_eq!(report["pages_truncated_at"], 32);
+    assert_eq!(report["pages"].as_array().unwrap().len(), 32);
+    let bad = plan("2");
+    assert!(probe::render(&bad, &ctx).is_err());
+    assert!(ping::render(&bad, &ctx).is_err());
+    std::fs::remove_dir_all(dir).unwrap();
+}

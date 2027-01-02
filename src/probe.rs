@@ -41,7 +41,6 @@ use oxideav_core::vector::{Group, Node, VectorFrame};
 use oxideav_core::{Error, MediaType, Result, RuntimeContext};
 use oxideav_pdf::read_pdf_to_scene;
 use oxideav_pdf::reader::DocumentReader;
-use oxideav_scene::Page;
 use oxideav_svg::parse_svg;
 
 use crate::inspect::{Source, describe_pixel_format, inspect};
@@ -422,36 +421,43 @@ fn probe_pdf(plan: &ConvertPlan) -> Result<Summary> {
         s.push(Field::Str("modification_date", modified_at.clone()));
     }
 
-    // Per-page dimensions (PostScript points). Capped at 32 entries so
-    // a 10 000-page PDF doesn't blow up the summary; the count is
-    // always available via `page_count`.
-    let cap = 32usize;
-    let pages_for_summary: Vec<Vec<Field>> = pages
+    // Keep document totals independent of the order, duplicates and
+    // truncation of the selected page list. Walk each vector tree once.
+    let selected = crate::pdf_runner::page_indices(plan, pages.len())?;
+    let images: Vec<_> = pages
         .iter()
-        .take(cap)
-        .map(|p| {
-            vec![
+        .map(|page| count_images_in_frame(&page.content))
+        .collect();
+    if plan.input_pages.is_some() {
+        s.push(Field::Int("selected_page_count", selected.len() as i64));
+    }
+    const PAGE_LIMIT: usize = 32;
+    let rows = selected
+        .iter()
+        .take(PAGE_LIMIT)
+        .map(|&index| {
+            let p = &pages[index];
+            let mut row = vec![
+                Field::Int("index", index as i64),
                 Field::Float("width_pt", p.width as f64),
                 Field::Float("height_pt", p.height as f64),
                 Field::Int("orientation_deg", p.orientation as i64),
-            ]
+                Field::Int("embedded_image_count", images[index] as i64),
+            ];
+            if let Some(label) = &p.label {
+                row.push(Field::Str("label", label.clone()));
+            }
+            row
         })
         .collect();
-    s.push(Field::GroupList("pages", pages_for_summary));
-    if pages.len() > cap {
-        s.push(Field::Int("pages_truncated_at", cap as i64));
+    s.push(Field::GroupList("pages", rows));
+    if selected.len() > PAGE_LIMIT {
+        s.push(Field::Int("pages_truncated_at", PAGE_LIMIT as i64));
     }
-
-    // Walk every page's VectorFrame and tally embedded raster images +
-    // groups (a rough proxy for nesting depth). Embedded font count is
-    // a follow-up: the PDF reader doesn't surface a /Font resource
-    // census today, and counting unique `font_name`s from
-    // PdfTextExtraction would over-count synthetic encoding splits.
-    let mut image_total = 0usize;
-    for page in pages {
-        image_total += count_images_in_frame(&page.content);
-    }
-    s.push(Field::Int("embedded_image_count", image_total as i64));
+    s.push(Field::Int(
+        "embedded_image_count",
+        images.iter().sum::<usize>() as i64,
+    ));
     // Document-wide embedded font count is not surfaced by
     // `read_pdf_to_scene` today; flag the gap rather than report 0
     // which would imply "no fonts".
@@ -990,20 +996,6 @@ fn sample_format_label(sf: oxideav_core::SampleFormat) -> &'static str {
         F32P => "f32p",
         F64P => "f64p",
         _ => "unknown",
-    }
-}
-
-/// Take the page list (PDF) and an optional [`PageSelector`] and
-/// resolve to the indices the probe should report. Currently unused
-/// — full document by default — but kept here as an attachment point
-/// for a future `--probe input.pdf[2-5]` invocation.
-#[allow(dead_code)]
-fn _selected_pages_from_plan(plan: &ConvertPlan, pages: &[Page]) -> Result<Vec<usize>> {
-    match &plan.input_pages {
-        Some(sel) => sel
-            .resolve(pages.len())
-            .map_err(|e| Error::invalid(format!("convert: input '{}': {e}", plan.input))),
-        None => Ok((0..pages.len()).collect()),
     }
 }
 

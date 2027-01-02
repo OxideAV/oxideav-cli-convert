@@ -94,12 +94,7 @@ fn ping_pdf(plan: &ConvertPlan) -> Result<String> {
     if pages.is_empty() {
         return Err(Error::invalid("convert: PDF has no pages to ping"));
     }
-    let indices: Vec<usize> = match &plan.input_pages {
-        Some(sel) => sel
-            .resolve(pages.len())
-            .map_err(|e| Error::invalid(format!("convert: input '{}': {e}", plan.input)))?,
-        None => (0..pages.len()).collect(),
-    };
+    let indices = crate::pdf_runner::page_indices(plan, pages.len())?;
     for idx in indices {
         let page = &pages[idx];
         // PDF Page width/height come in PostScript points (1/72 inch).

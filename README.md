@@ -99,7 +99,12 @@ parser — so the help text cannot drift from what actually parses.
 
 ### `[N]` / `[N-M]` / `[A,B,…]` page selectors
 
-Bracket-suffix page selectors on PDF inputs:
+Append a selector to the PDF input for conversion, `-ping` or
+`--probe`. In a probe report, `page_count` and `embedded_image_count`
+cover the whole document. `selected_page_count` counts the requested
+pages, including duplicates. The `pages` array reports the first 32
+selections in order with their original zero-based `index`, geometry
+and image count.
 
 | Selector | Meaning |
 |---|---|

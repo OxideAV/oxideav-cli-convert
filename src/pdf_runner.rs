@@ -85,12 +85,7 @@ pub fn run(plan: &ConvertPlan, ctx: &RuntimeContext) -> Result<()> {
     }
 
     // Resolve the input page selector against the actual page count.
-    let indices: Vec<usize> = match &plan.input_pages {
-        Some(sel) => sel
-            .resolve(all_pages.len())
-            .map_err(|e| Error::invalid(format!("convert: input '{}': {e}", plan.input)))?,
-        None => (0..all_pages.len()).collect(),
-    };
+    let indices = page_indices(plan, all_pages.len())?;
     let selected: Vec<&Page> = indices.iter().map(|i| &all_pages[*i]).collect();
 
     let class = classify_output_with(Some(ctx), &plan.output)?;
@@ -225,6 +220,16 @@ fn last_background(ops: &[Op]) -> Option<[u8; 4]> {
         Op::Background(c) => Some(*c),
         _ => None,
     })
+}
+
+/// Resolve page selectors consistently for conversion, inspection and ping.
+pub(crate) fn page_indices(plan: &ConvertPlan, count: usize) -> Result<Vec<usize>> {
+    match &plan.input_pages {
+        Some(sel) => sel
+            .resolve(count)
+            .map_err(|e| Error::invalid(format!("convert: input '{}': {e}", plan.input))),
+        None => Ok((0..count).collect()),
+    }
 }
 
 #[cfg(test)]
