@@ -53,6 +53,8 @@ use crate::pdf_runner::is_pdf_input;
 enum Field {
     /// `key: value` (string).
     Str(&'static str, String),
+    /// A metadata pair with a runtime key, owned for just this report.
+    Tag(String, String),
     /// `key: value` (integer).
     Int(&'static str, i64),
     /// `key: value` (float; rendered with 2 decimal places by the
@@ -68,6 +70,20 @@ enum Field {
     GroupList(&'static str, Vec<Vec<Field>>),
 }
 
+impl Field {
+    fn key(&self) -> &str {
+        match self {
+            Self::Str(k, _)
+            | Self::Int(k, _)
+            | Self::Float(k, _)
+            | Self::StrList(k, _)
+            | Self::Group(k, _)
+            | Self::GroupList(k, _) => k,
+            Self::Tag(k, _) => k,
+        }
+    }
+}
+
 /// A complete probe summary.
 #[derive(Clone, Debug, Default)]
 struct Summary {
@@ -79,6 +95,16 @@ struct Summary {
 impl Summary {
     fn push(&mut self, field: Field) {
         self.fields.push(field);
+    }
+
+    fn add_metadata(&mut self, pairs: &[(String, String)]) {
+        if !pairs.is_empty() {
+            let tags = pairs
+                .iter()
+                .map(|(k, v)| Field::Tag(k.clone(), v.clone()))
+                .collect();
+            self.push(Field::Group("metadata", tags));
+        }
     }
 
     /// Pretty-printed text summary — newline-separated `key: value`
@@ -96,43 +122,37 @@ impl Summary {
     /// the pretty-print version exactly — useful when the caller is
     /// diffing two probes for regressions.
     fn to_json(&self) -> String {
-        let mut out = String::from("{");
-        for (i, f) in self.fields.iter().enumerate() {
-            if i > 0 {
-                out.push(',');
-            }
-            write_field_json(&mut out, f);
-        }
-        out.push('}');
+        let mut out = String::new();
+        write_group_json(&mut out, &self.fields);
         out
     }
 }
 
 fn write_field_pretty(out: &mut String, field: &Field, depth: usize) {
-    let indent = "  ".repeat(depth);
+    let _ = write!(out, "{:width$}{}:", "", field.key(), width = depth * 2);
     match field {
-        Field::Str(k, v) => {
-            let _ = writeln!(out, "{indent}{k}: {v}");
+        Field::Str(_, v) | Field::Tag(_, v) => {
+            let _ = writeln!(out, " {v}");
         }
-        Field::Int(k, v) => {
-            let _ = writeln!(out, "{indent}{k}: {v}");
+        Field::Int(_, v) => {
+            let _ = writeln!(out, " {v}");
         }
-        Field::Float(k, v) => {
-            let _ = writeln!(out, "{indent}{k}: {v:.2}");
+        Field::Float(_, v) => {
+            let _ = writeln!(out, " {v:.2}");
         }
-        Field::StrList(k, items) => {
-            let _ = writeln!(out, "{indent}{k}: [{}]", items.join(", "));
+        Field::StrList(_, items) => {
+            let _ = writeln!(out, " [{}]", items.join(", "));
         }
-        Field::Group(k, sub) => {
-            let _ = writeln!(out, "{indent}{k}:");
+        Field::Group(_, sub) => {
+            out.push('\n');
             for f in sub {
                 write_field_pretty(out, f, depth + 1);
             }
         }
-        Field::GroupList(k, items) => {
-            let _ = writeln!(out, "{indent}{k}:");
+        Field::GroupList(_, items) => {
+            out.push('\n');
             for (i, sub) in items.iter().enumerate() {
-                let _ = writeln!(out, "{indent}  - #{i}:");
+                let _ = writeln!(out, "{:width$}- #{i}:", "", width = (depth + 1) * 2);
                 for f in sub {
                     write_field_pretty(out, f, depth + 2);
                 }
@@ -141,98 +161,73 @@ fn write_field_pretty(out: &mut String, field: &Field, depth: usize) {
     }
 }
 
-fn write_field_json(out: &mut String, field: &Field) {
-    match field {
-        Field::Str(k, v) => {
-            out.push_str(&json_string(k));
-            out.push(':');
-            out.push_str(&json_string(v));
+fn write_group_json(out: &mut String, fields: &[Field]) {
+    out.push('{');
+    for (i, f) in fields.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
         }
-        Field::Int(k, v) => {
-            out.push_str(&json_string(k));
-            out.push(':');
-            let _ = write!(out, "{v}");
-        }
-        Field::Float(k, v) => {
-            out.push_str(&json_string(k));
-            out.push(':');
-            // Use the Display impl which avoids trailing zeros.
-            // f64 NaN / Inf would be invalid JSON; we don't produce
-            // those (every probe value is a measured count or
-            // dimension), but be explicit anyway.
-            if v.is_finite() {
+        write_json_string(out, f.key());
+        out.push(':');
+        match f {
+            Field::Str(_, v) | Field::Tag(_, v) => write_json_string(out, v),
+            Field::Int(_, v) => {
                 let _ = write!(out, "{v}");
-            } else {
-                out.push_str("null");
             }
-        }
-        Field::StrList(k, items) => {
-            out.push_str(&json_string(k));
-            out.push(':');
-            out.push('[');
-            for (i, item) in items.iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                out.push_str(&json_string(item));
+            Field::Float(_, v) if v.is_finite() => {
+                let _ = write!(out, "{v}");
             }
-            out.push(']');
-        }
-        Field::Group(k, sub) => {
-            out.push_str(&json_string(k));
-            out.push(':');
-            out.push('{');
-            for (i, f) in sub.iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                write_field_json(out, f);
-            }
-            out.push('}');
-        }
-        Field::GroupList(k, items) => {
-            out.push_str(&json_string(k));
-            out.push(':');
-            out.push('[');
-            for (i, sub) in items.iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                out.push('{');
-                for (j, f) in sub.iter().enumerate() {
-                    if j > 0 {
+            Field::Float(..) => out.push_str("null"),
+            Field::StrList(_, items) => {
+                out.push('[');
+                for (i, item) in items.iter().enumerate() {
+                    if i > 0 {
                         out.push(',');
                     }
-                    write_field_json(out, f);
+                    write_json_string(out, item);
                 }
-                out.push('}');
+                out.push(']');
             }
-            out.push(']');
+            Field::Group(_, sub) => write_group_json(out, sub),
+            Field::GroupList(_, items) => {
+                out.push('[');
+                for (i, sub) in items.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    write_group_json(out, sub);
+                }
+                out.push(']');
+            }
         }
     }
+    out.push('}');
 }
 
-/// Encode a Rust string as a JSON string literal. Escapes the
-/// minimum set required by RFC 8259 §7 — quotes, backslash, and the
-/// C0 control bytes — without pulling in a JSON dep.
-fn json_string(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
+/// Append one string literal without allocating an escaped copy.
+/// All escape delimiters are ASCII and therefore UTF-8 boundaries.
+fn write_json_string(out: &mut String, s: &str) {
     out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => {
-                let _ = write!(out, "\\u{:04x}", c as u32);
-            }
-            c => out.push(c),
+    let mut from = 0;
+    for (i, b) in s.bytes().enumerate() {
+        if b >= 0x20 && b != b'"' && b != b'\\' {
+            continue;
         }
+        out.push_str(&s[from..i]);
+        match b {
+            b'"' => out.push_str("\\\""),
+            b'\\' => out.push_str("\\\\"),
+            b'\n' => out.push_str("\\n"),
+            b'\r' => out.push_str("\\r"),
+            b'\t' => out.push_str("\\t"),
+            _ => {
+                let _ = write!(out, "\\u{b:04x}");
+            }
+        }
+        from = i + 1;
     }
+    out.push_str(&s[from..]);
     out.push('"');
-    out
 }
 
 /// Print a probe summary for `plan.input` to stdout. Routing mirrors
@@ -873,62 +868,8 @@ fn probe_container(plan: &ConvertPlan, ctx: &RuntimeContext) -> Result<Summary> 
     let stream_groups: Vec<Vec<Field>> = streams.iter().map(stream_summary_fields).collect();
     s.push(Field::GroupList("streams", stream_groups));
 
-    // Container-level metadata via the Demuxer::metadata() trait
-    // method. Surfaced as a `metadata` group so callers can iterate
-    // `metadata.title` / `metadata.artist` / etc. without having to
-    // peer-into-streams. Demuxers that carry no metadata (the trait's
-    // default impl) just produce an empty group, which keeps the field
-    // present and answerable.
-    //
-    // The keys follow the loose convention defined on the Demuxer
-    // trait: `title`, `artist`, `album`, `comment`, `date`, etc. Keys
-    // we can't render as JSON object keys (control bytes etc.) are
-    // already escaped by `json_string`; values are passed through.
-    let meta = demuxer.metadata();
-    if !meta.is_empty() {
-        let meta_fields: Vec<Field> = meta
-            .iter()
-            .map(|(k, v)| Field::Str(intern_static_or_leak(k), v.clone()))
-            .collect();
-        s.push(Field::Group("metadata", meta_fields));
-    }
+    s.add_metadata(demuxer.metadata());
     Ok(s)
-}
-
-/// `Field::Str`'s key field is `&'static str` (so the in-source
-/// constants don't allocate). Container-metadata keys are runtime
-/// strings, so we leak them into a static slot via `Box::leak`. The
-/// whole-process metadata-key footprint is bounded — there are ~30
-/// well-known keys (`title` / `artist` / `album` / …) and a handful of
-/// per-format extensions — so the leak is bounded too. Same shape
-/// `Field::Group("metadata", …)` would have if we changed the key
-/// type, just without rippling into every other field constructor.
-fn intern_static_or_leak(s: &str) -> &'static str {
-    // Hot path: well-known keys are interned literally so they don't
-    // get leaked once per probe call.
-    match s {
-        "title" => "title",
-        "artist" => "artist",
-        "album" => "album",
-        "album_artist" => "album_artist",
-        "comment" => "comment",
-        "date" => "date",
-        "year" => "year",
-        "track" => "track",
-        "genre" => "genre",
-        "composer" => "composer",
-        "performer" => "performer",
-        "copyright" => "copyright",
-        "encoder" => "encoder",
-        "language" => "language",
-        "publisher" => "publisher",
-        "description" => "description",
-        "disc" => "disc",
-        "lyrics" => "lyrics",
-        // Cold path: leak — container-format-specific keys
-        // (`sample_name:0`, `n_patterns`, …) are bounded per process.
-        other => Box::leak(other.to_string().into_boxed_str()),
-    }
 }
 
 fn classify_kind(streams: &[oxideav_core::StreamInfo]) -> &'static str {
@@ -1148,7 +1089,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn dynamic_metadata_is_escaped_and_owned_by_the_summary() {
+        let mut s = Summary::default();
+        s.add_metadata(&[]);
+        assert_eq!(s.to_json(), "{}");
+        let mut tags = vec![
+            ("track:0".into(), "東京".into()),
+            ("a\"b\n".into(), "\t\r\u{001f}🙂".into()),
+        ];
+        s.add_metadata(&tags);
+        tags.clear();
+        assert_eq!(
+            s.to_json(),
+            r#"{"metadata":{"track:0":"東京","a\"b\n":"\t\r\u001f🙂"}}"#
+        );
+        assert!(s.to_pretty().starts_with("metadata:\n  track:0: 東京\n"));
+        let mut s = Summary::default();
+        s.push(Field::Float("seconds", f64::INFINITY));
+        assert_eq!(s.to_json(), r#"{"seconds":null}"#);
+    }
+
+    #[test]
     fn json_string_escapes_control_chars() {
+        fn json_string(s: &str) -> String {
+            let mut out = String::new();
+            write_json_string(&mut out, s);
+            out
+        }
+
         assert_eq!(json_string("hello"), "\"hello\"");
         assert_eq!(json_string("a\nb"), "\"a\\nb\"");
         assert_eq!(json_string("a\tb"), "\"a\\tb\"");
